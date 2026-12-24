@@ -1,0 +1,55 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>50 UAV trên K3s và AWS Fargate · lazy128</title>
+<style>body{--bg:#faf9f5;--ink:#1a2933;--dim:#50616a;--accent:#007967;--line:#ccd6d2;background:var(--bg);color:var(--ink);max-width:760px;margin:auto;padding:0 5vw 5em;font:19px/1.74 system-ui,"Segoe UI",Arial,sans-serif}body.dark{--bg:#10191f;--ink:#ebf1ed;--dim:#acbfc6;--accent:#6ce4bf;--line:#33464e}nav,.meta,button,small,table,h1,h2{font-family:system-ui,sans-serif}nav{display:flex;justify-content:space-between;align-items:center;padding:24px 0;border-bottom:1px solid var(--line);font:600 15px monospace}button{cursor:pointer;background:none;color:inherit;border:1px solid var(--line);border-radius:20px;padding:6px 14px}a,strong{color:var(--accent)}h1{font-size:clamp(32px,5vw,48px);line-height:1.17;letter-spacing:-.035em;margin:1.2em 0 .4em}h2{font-size:1.48em;line-height:1.32;margin:1.8em 0 .6em}small,.meta{display:block;color:var(--dim);font-size:15px;line-height:1.6}.meta{margin-bottom:3em}img{display:block;width:100%;border-radius:8px;margin-top:1.6em}pre,.scroll{overflow:auto}pre{background:#102332;color:#cbf9e9;font:14px/1.7 Consolas,"Segoe UI",monospace;padding:20px;border-radius:8px}code{font: .86em Consolas,"Segoe UI",monospace;color:var(--accent);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:12px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}hr{border:none;border-top:1px solid var(--line);margin-top:3em}</style>
+<body id="top"><nav><a href="#top">~/lazy128/blog</a><button onclick="document.body.classList.toggle('dark')">Sáng / Tối</button></nav><article><h1>Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate</h1>
+<p class="meta"><a href="https://github.com/lazy128">lazy128</a> · 24/12/2026 · Cloud Computing / MQTT / Kubernetes</p>
+<p>Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.</p>
+<p>Vậy thêm 2 worker để làm gì?</p>
+<p>Để giải thích vụ này, mình quay lại cái màn hình tụi mình dùng để demo trước.</p>
+<a href="images/ui_operations_map.png"><img src="images/ui_operations_map.png" alt="Bản đồ hiển thị 50 UAV xếp thành vòng tròn quanh khu vực Phú Thọ"></a>
+<p><small>50 chiếc đang bay theo đội hình tròn. Chọn STRESS-001 ở bên phải là xem được cả pin, độ cao và lệnh gần nhất mà nó đã xử lý.</small></p>
+<h2>Một vòng tròn trên bản đồ</h2>
+<p>Đây là 50 UAV mô phỏng. Tụi mình viết simulator bằng Python để mỗi chiếc tự gửi tọa độ, vận tốc, độ cao, pin… về hệ thống qua MQTT. Nhờ vậy lúc cần test tải, mình chỉ việc đổi hai biến môi trường. Còn kiếm đâu ra 50 chiếc drone để bay thử thì mình chịu :))</p>
+<p>Ở chế độ bình thường, 5 chiếc gửi mỗi giây một lần. Đến lúc test, tụi mình tăng lên 50 chiếc và rút khoảng cách giữa hai lần gửi xuống còn 0,1 giây. Số chấm trên bản đồ tăng 10 lần, còn lượng dữ liệu dự kiến đổ về backend tăng <strong>100 lần</strong>.</p>
+<p>Có hai việc mình muốn làm với cùng một bản tin. Mở bản đồ lên thì cần biết chiếc UAV đang ở đâu. Nhưng nếu nó vừa bay ra khỏi vùng cho phép rồi quay vào, nhìn mỗi vị trí hiện tại coi như chẳng thấy chuyện gì xảy ra. Lúc đó phải tua lại đường bay.</p>
+<a href="images/ui_replay.png"><img src="images/ui_replay.png" alt="Giao diện xem lại hành trình của STRESS-001 với thanh tua và thông số tại từng mốc"></a>
+<p><small>Kéo thanh thời gian về đầu chuyến bay, pin của STRESS-001 lúc này còn 90,5%. Có thể chọn đọc từ TimescaleDB hoặc bản đã lưu trên MinIO.</small></p>
+<h2>Một bản tin đi qua những đâu?</h2>
+<p>Lấy luôn STRESS-001 làm ví dụ. Simulator gửi dữ liệu lên topic <code>uav/STRESS-001/telemetry</code>. EMQX nhận bản tin rồi chuyển cho một worker xử lý. Trên cụm K3s, đường đi của dữ liệu trông như sau.</p>
+<pre>Simulator ── MQTT ──▶ EMQX ──▶ Worker
+                                 ├──▶ Redis        Vị trí mới nhất
+                                 └──▶ TimescaleDB  Lịch sử</pre>
+<p>Dashboard ── HTTP ──▶ FastAPI ──▶ Redis / TimescaleDB / MinIO
+<code></code>`</p>
+<p>Với Redis, mỗi UAV có một key riêng, chẳng hạn <code>uav:latest:STRESS-001</code>. Bản tin mới tới thì worker cập nhật lại key đó. Còn với TimescaleDB, worker gom các điểm bay vào hàng đợi rồi ghi theo lô. Cấu hình mặc định là 200 dòng hoặc 0,5 giây, tùy điều kiện nào đến trước.</p>
+<p>Có một chi tiết trong cấu hình MQTT mà mình thấy đáng chú ý nhất khi chạy nhiều worker.</p>
+<pre>$share/workers/uav/+/telemetry</pre>
+<p>Dấu <code>+</code> khớp với ID của từng chiếc. Phần thú vị nằm ở <code>$share/workers</code>. Nếu cả 4 worker cùng subscribe theo kiểu thông thường vào <code>uav/+/telemetry</code>, một bản tin có thể được chuyển đến cả 4. Trong khi đó, tụi mình chỉ cần một worker nhận việc ghi điểm bay ấy.</p>
+<p>Với shared subscription, EMQX chọn một thành viên trong nhóm để chuyển bản tin. Đến lúc đo trên AWS, từng worker nhận khoảng 121–122 bản tin/giây. Cộng cả 4 lại thì ra đúng con số gần 487 ở đầu bài.</p>
+<h2>Chạy thử trên laptop</h2>
+<p>Tụi mình dựng một cụm K3s một node bằng k3d trên Docker Desktop. API và worker chạy thành hai Deployment riêng. Cả hai đều được phép tăng từ 2 lên tối đa 5 pod, với mục tiêu CPU bằng 60% mức request của mỗi pod.</p>
+<p>Để chuyển sang tải cao và theo dõi HPA, mình dùng hai lệnh này trên cụm đã cài sẵn các service của đồ án.</p>
+<pre>kubectl -n uav-system set env deploy/uav-simulator \
+  SIMULATOR_MODE=stress NUM_UAVS=50 PUBLISH_INTERVAL</pre>
+<p>kubectl -n uav-system get hpa -w
+<code></code>`</p>
+<p>Sau khoảng <strong>55 giây</strong>, cả 5 pod worker đã Ready. Phía API vẫn chỉ có 2 pod. Cũng hợp lý, vì lúc này mình vừa tăng số UAV gửi dữ liệu chứ có mở thêm cái dashboard nào đâu.</p>
+<a href="images/grafana_overview.png"><img src="images/grafana_overview.png" alt="Grafana hiển thị 5 worker, 2 API và đồ thị số bản tin MQTT mỗi giây"></a>
+<p><small>Dashboard Grafana của dự án. Mình hay nhìn hai ô cạnh nhau ở hàng giữa để xem tốc độ nhận bản tin và thời gian ghi một lô xuống database.</small></p>
+<p>Hạ tải về 5 chiếc thì mất khoảng 109 giây để số worker trở về 2. Thành ra nếu vừa đổi cấu hình xong đã chạy lượt tiếp theo, rất có thể mình đang đo 5 chiếc UAV với cả 5 worker của lượt trước. Ở lần đo lại, tụi mình đợi số pod về 2 rồi chờ thêm 30 giây mới bắt đầu lấy mẫu.</p>
+<h2>Mang lên AWS thì sao?</h2>
+<p>Ở Sydney, tụi mình chạy API và worker trên ECS Fargate. Mỗi task có 0,25 vCPU và 512 MiB RAM. EMQX và simulator chạy chung trên một máy EC2 t3.small. Phần lưu trữ chuyển sang RDS PostgreSQL, ElastiCache Redis và S3.</p>
+<p>Đây là ba lượt cùng đặt simulator ở mức 50 UAV, mỗi chiếc gửi 10 lần/giây. Mỗi lượt đo kéo dài khoảng hai phút.</p>
+<div class="scroll"><table><tr><th> Môi trường </th><th> Worker </th><th> Bản tin nhận/s </th><th> Dòng ghi/s </th><th> p95 ghi một lô </th></tr><tr><td> K3s trên laptop </td><td> 5 </td><td> 484,51 </td><td> 484,06 </td><td> 9,60 ms </td></tr><tr><td> Fargate lúc đầu </td><td> 2 </td><td> 485,15 </td><td> 484,88 </td><td> 9,90 ms </td></tr><tr><td> Fargate sau khi scale </td><td> 4 </td><td> 486,71 </td><td> 486,37 </td><td> 13,91 ms </td></tr></table></div>
+<p><small>Cột cuối đo thời gian ghi database. Ví dụ, ở lượt Fargate đầu tiên, khoảng 95% số lô ghi xong trong 9,90 ms. Một điểm bay còn có thể phải chờ trong hàng đợi trước khi được ghi.</small></p>
+<p>Quay lại câu hỏi ban đầu. 50 chiếc, mỗi chiếc gửi 10 lần một giây, tính ra nguồn phát chỉ nhắm tới <strong>500 bản tin/giây</strong>. Với 2 worker, backend đã nhận được khoảng 485. Thêm worker mà vẫn giữ nguyên simulator thì lấy đâu ra gần 1.000 bản tin mỗi giây để xử lý?</p>
+<p>Chỗ thấy rõ khác biệt là CPU. Khi có 2 task, CPU của worker ở khoảng 54%. Sau khi ECS lần lượt tăng lên 3 rồi 4 task theo ngưỡng mục tiêu 45%, con số này về khoảng 40%. Mỗi task còn dư thêm tài nguyên, trong khi p95 ghi lô ở lượt sau lại cao hơn.</p>
+<p>Còn khoảng 13 bản tin mỗi giây chênh so với mức 500 thì sao? 500 là phép tính từ cấu hình. Muốn biết chính xác có bao nhiêu bản tin thất lạc, mình cần đếm từ phía phát và đối chiếu từng bản tin với phía nhận. Chỉ lấy 500 trừ 487 rồi báo mất 2,6% dữ liệu thì hơi oan cho cái broker.</p>
+<h2>Thử tắt một worker giữa chừng</h2>
+<p>Lúc đang chạy 50 UAV trên AWS, tụi mình dừng một trong bốn worker. ECS mất <strong>31,05 giây</strong> để task thay thế chuyển sang RUNNING. Trong khoảng theo dõi đó, ba task còn lại vẫn nhận được 30.420 bản tin.</p>
+<p>Trên K3s, pod thay thế mất <strong>7,4 giây</strong> để Ready. Nhưng có một chi tiết dễ bỏ qua nếu chỉ ngồi nhìn terminal chờ pod lên lại. Script kiểm tra Redis cứ 50 ms đọc một lần và có 8 lần không tìm thấy key đang theo dõi. Chừng đó chưa đủ để kết luận bản đồ đứng hình liên tục 400 ms. Nó cho mình một lý do để lần sau đo thêm ở ngay trình duyệt.</p>
+<p>Hai mốc Ready và RUNNING cũng khác nhau. Cụm K3s chỉ có một node, còn phép đo AWS đi trong mạng riêng của VPC, không qua ALB hay CloudFront. Mình sẽ không dùng hai con số này để kết luận bên nào phục hồi nhanh hơn cho người đang xem bản đồ.</p>
+<h2>Nếu làm tiếp</h2>
+<p>Mình muốn thêm một số thứ tự vào từng bản tin của mỗi UAV. Lúc ấy, nếu STRESS-001 nhảy từ điểm 102 sang 104, mình có thể lần ngược lại xem điểm 103 đã rời simulator chưa, worker nào nhận và database đã ghi xuống chưa.</p>
+<p>Rồi mình sẽ mở lại màn hình replay, kéo đúng tới đoạn tắt worker. Cuối cùng, điều mình muốn biết nhất vẫn là <strong>đường bay của chiếc UAV lúc đó có bị đứt một đoạn nào không</strong>.</p>
+<hr>
+<p><small>Số liệu lấy từ các lượt thực nghiệm của nhóm ngày 17/12/2026. Ảnh giao diện và Grafana dùng để minh họa các chức năng của dự án, không dùng làm nguồn số liệu cho bảng.</small></p></article><a href="#top">↑ Đầu bài</a></body></html>
