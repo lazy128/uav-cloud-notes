@@ -1,5 +1,7 @@
 # Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate
 
+[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
+
 [lazy128](https://github.com/lazy128) · 24/12/2026 · Cloud Computing / MQTT / Kubernetes
 
 Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.
