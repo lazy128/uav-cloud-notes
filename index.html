@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>50 UAV trên K3s và AWS Fargate · lazy128</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body id="top">
   <div class="terminal">
@@ -17,21 +17,49 @@
       </div>
     </header>
 
-    <nav class="tmux-nav" aria-label="Điều hướng bài viết">
-      <a href="#ban-do" class="active">0:map</a>
-      <a href="#dieu-khien">1:swarm</a>
-      <a href="#mqtt">2:mqtt</a>
-      <a href="#nhat-ky">3:logs</a>
-      <a href="#k3s">4:k3s</a>
-      <a href="#iaas-vm">5:vm</a>
-      <a href="#kien-truc">6:aws-arch</a>
-      <a href="#aws-console">7:console</a>
-      <a href="#thu-tai">8:load</a>
-      <a href="#su-co">9:failover</a>
-      <a href="#kiem-thu">10:tests</a>
-      <span class="spacer"></span>
-      <a class="ext" href="https://lazy128.github.io/tmc-architecture-notes/">tmc-notes ↗</a>
-    </nav>
+    <div class="tmux-wrap">
+      <nav class="tmux-nav" aria-label="Điều hướng bài viết">
+        <a href="#ban-do" class="active">0:map</a>
+        <a href="#dieu-khien">1:swarm</a>
+        <a href="#mqtt">2:mqtt</a>
+        <a href="#nhat-ky">3:logs</a>
+        <a href="#k3s">4:k3s</a>
+        <a href="#iaas-vm">5:vm</a>
+        <a href="#kien-truc">6:aws-arch</a>
+        <a href="#aws-console">7:console</a>
+        <a href="#thu-tai">8:load</a>
+        <a href="#su-co">9:failover</a>
+        <a href="#kiem-thu">10:tests</a>
+        <span class="spacer"></span>
+        <a class="ext" href="https://lazy128.github.io/tmc-architecture-notes/">tmc-notes ↗</a>
+      </nav>
+      <div id="read-progress" class="read-progress"></div>
+    </div>
+
+    <div class="shell-intro">
+      <div class="cmd-line">
+        <span class="ps1">lazy128@hcmut:~/uav$</span> cat uav-cloud-notes.md <span class="arg">--cluster k3s --aws ap-southeast-2 --fleet 50</span>
+      </div>
+      <div class="meta-box">
+        <div><span>Workload</span><b>50 UAVs · 10 Hz (~500 msg/s)</b></div>
+        <div><span>Platforms</span><b>K3s (k3d) · AWS ECS Fargate</b></div>
+        <div class="ok"><span>Throughput</span><b>485.15 msg/s · 9.90 ms p95</b></div>
+        <div class="ok"><span>Checks</span><b>21/21 pytest · 3,200 reqs OK</b></div>
+      </div>
+      <section class="bench-cli" aria-label="Tóm tắt số liệu đo thực tế">
+        <div class="bench-head">
+          <span><span class="live">● BENCHMARK SNAPSHOT</span> &nbsp;./uav-bench --interactive</span>
+          <span>17/12/2026 · K3s &amp; Sydney</span>
+        </div>
+        <div class="bench-tabs">
+          <button type="button" data-bench="k3s" class="active">$ k3s --workers 5</button>
+          <button type="button" data-bench="aws2">$ fargate --workers 2</button>
+          <button type="button" data-bench="aws4">$ fargate --workers 4</button>
+          <button type="button" data-bench="failover">$ failover --compare</button>
+        </div>
+        <div id="bench-out" class="bench-out"></div>
+      </section>
+    </div>
 
     <article><h1>Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate</h1>
 <p class="meta"><a href="https://github.com/lazy128">lazy128</a> · 24/12/2026 · Cloud Computing / MQTT / Kubernetes</p><div class="toc"><a href="https://github.com/lazy128/uav-cloud-monitoring"><strong>Mã nguồn trên GitHub ↗</strong></a><a href="#dieu-khien">Điều khiển UAV</a><a href="#mqtt">MQTT</a><a href="#nhat-ky">Nhật ký</a><a href="#k3s">K3s</a><a href="#iaas-vm">Log VM</a><a href="#kien-truc">Kiến trúc AWS</a><a href="#aws-console">Ảnh AWS Console</a><a href="#thu-tai">Thử tải</a><a href="#su-co">Sự cố</a><a href="#kiem-thu">Kiểm thử</a></div>
@@ -157,6 +185,20 @@ k3d.cluster.network=k3d-uav-exp</pre>
       </div>
     </footer>
   </div>
-  <script src="terminal.js"></script>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Phóng to ảnh">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <span id="lb-title" class="lb-title"></span>
+        <div class="win-actions">
+          <a id="lb-open" class="btn" href="#" target="_blank" rel="noopener">open ↗</a>
+          <button id="lb-close" class="btn primary" type="button">ESC / close</button>
+        </div>
+      </div>
+      <div class="lightbox-body"><img id="lb-img" src="" alt=""></div>
+    </div>
+  </div>
+
+  <script src="terminal.js?v=2"></script>
 </body>
 </html>
