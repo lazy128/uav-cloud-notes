@@ -69,6 +69,36 @@ Sau khoảng **55 giây**, cả 5 pod worker đã Ready. Phía API vẫn chỉ c
 
 Hạ tải về 5 chiếc thì mất khoảng 109 giây để số worker trở về 2. Thành ra nếu vừa đổi cấu hình xong đã chạy lượt tiếp theo, rất có thể mình đang đo 5 chiếc UAV với cả 5 worker của lượt trước. Ở lần đo lại, tụi mình đợi số pod về 2 rồi chờ thêm 30 giây mới bắt đầu lấy mẫu.
 
+## Vì sao tụi mình chọn kiến trúc này?
+
+Thử đóng hết các tab đang mở bản đồ. Cả 50 chiếc vẫn bay, vẫn gửi dữ liệu và lát nữa mở lại mình vẫn muốn xem được đoạn vừa rồi. Đó là lý do tụi mình tách hẳn phần nhận dữ liệu từ UAV ra khỏi phần phục vụ người xem.
+
+![Sơ đồ AWS của nhóm, từ CloudFront và S3 tới ALB, ECS, EMQX và các kho dữ liệu](images/aws_arch.png)
+
+*Sơ đồ thiết kế trong Terraform. Bấm vào ảnh để phóng to. Lượt đo ở Sydney đi thẳng trong VPC, bỏ qua CloudFront và ALB. Nhóm đã dọn môi trường AWS sau khi đo.*
+
+**Mở bản đồ.** Trình duyệt kết nối HTTPS tới CloudFront. Đây chính là CDN của dashboard. Các file HTML, CSS và JavaScript của React nằm trong một bucket S3 riêng. CloudFront đọc chúng qua Origin Access Control (OAC), nên tụi mình không phải mở bucket cho mọi người truy cập trực tiếp.
+
+**Chọn một chiếc UAV.** Vẫn cùng tên miền đó, nhưng với `/api/*` và `/health*`, CloudFront tắt cache và chuyển request tới Application Load Balancer (ALB). ALB chia request cho các task FastAPI trên ECS Fargate. File JavaScript có thể dùng lại nhiều lần, còn vị trí của STRESS-001 cách đây một phút thì đâu còn là vị trí hiện tại nữa.
+
+**Ở phía UAV**, simulator gửi MQTT thẳng tới EMQX trên EC2. Dữ liệu này không đi vòng qua CDN. Worker trên Fargate giữ kết nối với broker, cập nhật ElastiCache Redis và ghi lịch sử vào RDS PostgreSQL. Khi cần xuất nhật ký, API lưu bản trích xuất vào một bucket S3 khác qua VPC endpoint. Trong lần thử với STRESS-001, file đó có 8.447 điểm bay.
+
+Tụi mình vẫn giữ một máy EC2 để chạy EMQX cùng simulator cho tiện thử nghiệm. Đổi lại, nếu tắt hẳn máy ấy thì cả nguồn phát lẫn broker đều dừng. Tăng số worker chẳng giúp được gì trong trường hợp đó. Đây cũng là giới hạn của bài test tắt một worker ở phần dưới.
+
+Còn lúc triển khai, nhóm đẩy image lên ECR, dùng Systems Manager để chạy lệnh trên EC2 và xem log cùng biểu đồ CPU trong CloudWatch. Tách API và worker thành hai service trên ECS giúp tụi mình đặt chính sách tăng giảm số task riêng cho từng bên.
+
+## Thế còn WAF, Lambda và Kafka?
+
+Ba dịch vụ này **chưa có trong bản tụi mình chạy**. Nếu làm tiếp, mình sẽ cân nhắc từng cái theo ba tình huống dưới đây.
+
+![Ba phương án mở rộng độc lập cho web, xử lý file và đọc lại sự kiện](images/extensions.svg)
+
+**Khi mở dashboard ra Internet**, mình sẽ cân nhắc gắn [AWS WAF](https://docs.aws.amazon.com/waf/latest/developerguide/waf-chapter.html) vào CloudFront để giới hạn những đợt gọi API dồn dập. Hiện ALB đã giới hạn nguồn truy cập và kiểm tra header từ CloudFront. Một request đi đúng đường qua CloudFront vẫn có thể gọi API quá nhiều lần. Đó là chỗ WAF có ích.
+
+**Khi cần báo cáo sau chuyến bay**, mình sẽ cho sự kiện tạo file trên S3 [gọi Lambda](https://docs.aws.amazon.com/lambda/latest/dg/with-s3.html) để tính quãng đường và mức pin tiêu hao. Người dùng có thể đóng tab ngay sau khi xuất log. Hàm chạy xong thì ghi kết quả sang một thư mục khác, tránh tự kích hoạt lại chính nó.
+
+**Khi nhiều nhóm cần đọc lại dữ liệu**, ví dụ một nhóm phát hiện bất thường còn nhóm khác tính thống kê cho cả tuần, mình mới tính tới [Apache Kafka](https://kafka.apache.org/intro/). Một tiến trình có thể chuyển dữ liệu từ EMQX sang Kafka để từng nhóm đọc theo tiến độ riêng. Còn với nhu cầu tua lại một chuyến bay như trên hình, truy vấn những điểm đã lưu trong PostgreSQL là đủ.
+
 ## Mang lên AWS thì sao?
 
 Ở Sydney, tụi mình chạy API và worker trên ECS Fargate. Mỗi task có 0,25 vCPU và 512 MiB RAM. EMQX và simulator chạy chung trên một máy EC2 t3.small. Phần lưu trữ chuyển sang RDS PostgreSQL, ElastiCache Redis và S3.
