@@ -17,9 +17,9 @@
 <p>Lấy luôn STRESS-001 làm ví dụ. Simulator gửi dữ liệu lên topic <code>uav/STRESS-001/telemetry</code>. EMQX nhận bản tin rồi chuyển cho một worker xử lý. Trên cụm K3s, đường đi của dữ liệu trông như sau.</p>
 <pre>Simulator ── MQTT ──▶ EMQX ──▶ Worker
                                  ├──▶ Redis        Vị trí mới nhất
-                                 └──▶ TimescaleDB  Lịch sử</pre>
-<p>Dashboard ── HTTP ──▶ FastAPI ──▶ Redis / TimescaleDB / MinIO
-<code></code>`</p>
+                                 └──▶ TimescaleDB  Lịch sử bay
+
+Dashboard ── HTTP ──▶ FastAPI ──▶ Redis / TimescaleDB / MinIO</pre>
 <p>Với Redis, mỗi UAV có một key riêng, chẳng hạn <code>uav:latest:STRESS-001</code>. Bản tin mới tới thì worker cập nhật lại key đó. Còn với TimescaleDB, worker gom các điểm bay vào hàng đợi rồi ghi theo lô. Cấu hình mặc định là 200 dòng hoặc 0,5 giây, tùy điều kiện nào đến trước.</p>
 <p>Có một chi tiết trong cấu hình MQTT mà mình thấy đáng chú ý nhất khi chạy nhiều worker.</p>
 <pre>$share/workers/uav/+/telemetry</pre>
@@ -29,9 +29,9 @@
 <p>Tụi mình dựng một cụm K3s một node bằng k3d trên Docker Desktop. API và worker chạy thành hai Deployment riêng. Cả hai đều được phép tăng từ 2 lên tối đa 5 pod, với mục tiêu CPU bằng 60% mức request của mỗi pod.</p>
 <p>Để chuyển sang tải cao và theo dõi HPA, mình dùng hai lệnh này trên cụm đã cài sẵn các service của đồ án.</p>
 <pre>kubectl -n uav-system set env deploy/uav-simulator \
-  SIMULATOR_MODE=stress NUM_UAVS=50 PUBLISH_INTERVAL</pre>
-<p>kubectl -n uav-system get hpa -w
-<code></code>`</p>
+  SIMULATOR_MODE=stress NUM_UAVS=50 PUBLISH_INTERVAL=0.1
+
+kubectl -n uav-system get hpa -w</pre>
 <p>Sau khoảng <strong>55 giây</strong>, cả 5 pod worker đã Ready. Phía API vẫn chỉ có 2 pod. Cũng hợp lý, vì lúc này mình vừa tăng số UAV gửi dữ liệu chứ có mở thêm cái dashboard nào đâu.</p>
 <a href="images/grafana_overview.png"><img src="images/grafana_overview.png" alt="Grafana hiển thị 5 worker, 2 API và đồ thị số bản tin MQTT mỗi giây"></a>
 <p><small>Dashboard Grafana của dự án. Mình hay nhìn hai ô cạnh nhau ở hàng giữa để xem tốc độ nhận bản tin và thời gian ghi một lô xuống database.</small></p>
