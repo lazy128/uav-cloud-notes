@@ -112,6 +112,23 @@ Sau khoảng **55 giây**, cả 5 pod worker đã Ready. Phía API vẫn chỉ c
 
 Hạ tải về 5 chiếc thì mất khoảng 109 giây để số worker trở về 2. Thành ra nếu vừa đổi cấu hình xong đã chạy lượt tiếp theo, rất có thể mình đang đo 5 chiếc UAV với cả 5 worker của lượt trước. Ở lần đo lại, tụi mình đợi số pod về 2 rồi chờ thêm 30 giây mới bắt đầu lấy mẫu.
 
+### Năm worker có phải là năm máy ảo?
+
+Trong bài lab IaaS này, Docker Desktop chạy một máy ảo Linux trên laptop với 20 CPU logic và khoảng 7,57 GiB RAM dùng chung. Bên trong đó, k3d dựng cụm uav-exp với đúng một node K3s. Khi HPA tăng số worker, cả 5 pod vẫn chia nhau tài nguyên trên cùng một máy.
+
+Mình tham gia dựng và kiểm tra hạ tầng cùng nhóm, theo dõi CPU, RAM của pod và ghi lại các mốc tăng tải. Trong [log máy ảo Docker Desktop](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/docker-vm.log) lúc 23 giờ 29 ngày 17/12 theo giờ Việt Nam, mình tìm được các nhãn của cụm trong truy vấn Docker API.
+
+```text
+k3d.cluster=uav-exp
+k3d.role=server
+k3d.version=v5.9.0
+k3d.cluster.network=k3d-uav-exp
+```
+
+Đây là lúc kiểm tra lại cụm sau khi đo. Để biết số worker thay đổi vào lúc nào, mình dùng [script theo dõi HPA](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/k3s_clean_check.py). Ở giây 1,2 có 2 worker sẵn sàng, giây 33,3 có 3 và giây 54,7 có đủ 5. API vẫn giữ 2 pod. Trong [một lần lấy mẫu khi tải cao](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/results/k3s-local/extended.json), mỗi worker dùng 137–155 millicore CPU và 65–66 MiB RAM.
+
+Mình để [log và bảng số liệu hạ tầng](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/README.md) cạnh mã nguồn. Vì chỉ có một node, bài thử xóa pod ở cuối bài chỉ đo được khả năng khôi phục khi máy chủ vẫn hoạt động.
+
 ## Vì sao tụi mình chọn kiến trúc này?
 
 Thử đóng hết các tab đang mở bản đồ. Cả 50 chiếc vẫn bay, vẫn gửi dữ liệu và lát nữa mở lại mình vẫn muốn xem được đoạn vừa rồi. Đó là lý do tụi mình tách hẳn phần nhận dữ liệu từ UAV ra khỏi phần phục vụ người xem.
@@ -143,6 +160,10 @@ Sáu ảnh dưới đây là ảnh nhóm chụp tại Sydney trong đợt triể
 Mỗi task Fargate được cấp 0,25 vCPU và 512 MiB RAM. Còn máy chạy EMQX và simulator là một EC2 loại `t3.small`. Lúc kiểm tra, máy ở trạng thái Running và qua cả ba bước kiểm tra của EC2.
 
 ![EC2 t3.small đang chạy và đạt 3 trên 3 kiểm tra trạng thái](images/aws_ec2_emqx.png)
+
+Bên AWS, máy ảo mình theo dõi là EC2 chạy EMQX và simulator. [Log Terraform lần đầu](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-private-apply.log) ghi 19 giây để tạo máy. [Lần thứ hai](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-private-v2-apply.log) mất 16 giây. Mốc này chỉ tính tới lúc Terraform báo tạo xong EC2. Script còn đợi Systems Manager kết nối được và ECS ổn định mới bắt đầu đo.
+
+Trong [cấu hình riêng cho đợt đo](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/aws-lab/private-benchmark.patch), nhóm bỏ liên kết từ API tới ALB và cho máy EC2 gọi cổng 8000 của API và worker qua mạng riêng. Khi kết thúc, [log dọn tài nguyên](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-destroy-v2-apply.log) ghi nhận 42 tài nguyên được hủy, tính cả hai kho image ECR.
 
 ### Redis, PostgreSQL và S3
 
