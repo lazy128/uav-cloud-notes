@@ -1,14 +1,135 @@
-# UAV Monitoring v2 · Kubernetes và AWS
+# Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate
 
-[Đọc trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/) · [Mã nguồn](https://github.com/lazy128/uav-cloud-monitoring) · [CD trên Kubernetes](https://lazy128.github.io/uav-cloud-notes/#cd-k8s) · [Kiến trúc AWS](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console](https://lazy128.github.io/uav-cloud-notes/#lab-v2)
+[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [CD trên Kubernetes 3 node](https://lazy128.github.io/uav-cloud-notes/#cd-k8s) · [Triển khai AWS v1](https://lazy128.github.io/uav-cloud-notes/#aws-console) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
 
-[lazy128](https://github.com/lazy128) · 28/12/2026 · Cloud & DevOps
+[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 28/12/2026 · Cloud Computing / MQTT / Kubernetes
 
-Mình dùng UAV mô phỏng để kiểm tra hai việc. Khi bảo trì một node Kubernetes, bản đồ còn nhận được vị trí mới không? Trên AWS, người xem bản đồ có thể truy cập thẳng vào S3 hoặc gửi lệnh điều khiển không?
+Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.
 
-Mình chạy ứng dụng trên cụm kind và dựng riêng một lab AWS ở Sydney. Phần Kubernetes có log triển khai và rollback. Phần AWS có sơ đồ thiết kế, kết quả thử CloudFront với S3 và 10 ảnh Console.
+Vậy thêm 2 worker để làm gì?
 
-## CD trên Kubernetes · Rút một worker thì bốn pod đi đâu?
+Để giải thích vụ này, mình quay lại cái màn hình tụi mình dùng để demo trước.
+
+![Bản đồ hiển thị 50 UAV xếp thành vòng tròn quanh khu vực Phú Thọ](images/ui_operations_map.png)
+
+*50 chiếc đang bay theo đội hình tròn. Chọn STRESS-001 ở bên phải là xem được cả pin, độ cao và lệnh gần nhất mà nó đã xử lý.*
+
+## Một vòng tròn trên bản đồ
+
+Đây là 50 UAV mô phỏng. Tụi mình viết simulator bằng Python để mỗi chiếc tự gửi tọa độ, vận tốc, độ cao, pin… về hệ thống qua MQTT. Nhờ vậy lúc cần test tải, mình chỉ việc đổi hai biến môi trường. Còn kiếm đâu ra 50 chiếc drone để bay thử thì mình chịu :))
+
+Ở chế độ bình thường, 5 chiếc gửi mỗi giây một lần. Đến lúc test, tụi mình tăng lên 50 chiếc và rút khoảng cách giữa hai lần gửi xuống còn 0,1 giây. Số chấm trên bản đồ tăng 10 lần, còn lượng dữ liệu dự kiến đổ về backend tăng **100 lần**.
+
+Có hai việc mình muốn làm với cùng một bản tin. Mở bản đồ lên thì cần biết chiếc UAV đang ở đâu. Nhưng nếu nó vừa bay ra khỏi vùng cho phép rồi quay vào, nhìn mỗi vị trí hiện tại coi như chẳng thấy chuyện gì xảy ra. Lúc đó phải tua lại đường bay.
+
+![Giao diện xem lại hành trình của STRESS-001 với thanh tua và thông số tại từng mốc](images/ui_replay.png)
+
+*Kéo thanh thời gian về đầu chuyến bay, pin của STRESS-001 lúc này còn 90,5%. Có thể chọn đọc từ TimescaleDB hoặc bản đã lưu trên MinIO.*
+
+## Bấm đồng bộ đội hình thì chuyện gì xảy ra?
+
+![Bảng điều khiển bầy đàn với lựa chọn đội hình tròn, độ cao và nút đồng bộ](images/ui_swarm_control.png)
+
+*Trong tab Bầy đàn, nhóm chọn CIRCLE và độ cao 60 m. Bên dưới bản đồ là trạng thái của từng chiếc.*
+
+Tụi mình sắp ID theo thứ tự rồi chia đều một vòng tròn cho cả đàn. Với 50 chiếc, hai vị trí liên tiếp cách nhau **7,2 độ**. Chọn đội hình chữ V thì chiếc đầu đứng ở đỉnh, các chiếc còn lại được xếp xen kẽ sang hai cánh. Lúc gọi cả đàn về bằng `SWARM_RTH`, mỗi chiếc được giao một độ cao đích cách chiếc trước 10 m.
+
+Cũng có thể chọn riêng một chiếc để giữ vị trí, quay về hoặc hạ cánh. Mình thích nhìn cột ACK khi demo vì nó cho biết lệnh đã đi tới đâu. `SENT` là đã gửi, `ACCEPTED` là phía mô phỏng đã nhận và chấp nhận lệnh, còn `COMPLETED` mới là thực hiện xong. Lệnh cũng có thể bị từ chối.
+
+Lần thử trên AWS, API phản hồi lệnh `FORMATION_SYNC` cho 50 chiếc sau **73,44 ms**. Đó là lúc API trả lời người gửi. Cả đàn còn phải di chuyển về vị trí được giao.
+
+### Hai chiếc bay gần nhau đến mức nào thì phải tránh?
+
+Vòng xanh bán kính 1,2 km trên bản đồ dùng để kiểm tra vùng bay. Mỗi khi nhận tọa độ, backend tính khoảng cách tới tâm bằng công thức Haversine. Ra ngoài vòng thì chiếc đó bị gắn cờ `WARNING_OFF_TRACK`.
+
+Còn chuyện hai chiếc suýt chạm nhau lại cần cả độ cao. Theo cấu hình mặc định, bộ điều phối quét mỗi nửa giây. Hai chiếc đang bay phải vừa cách nhau dưới 50 m theo phương ngang, vừa chênh dưới 15 m theo chiều cao thì mới nhận cặp lệnh tránh nhau. Một chiếc được yêu cầu lên 15 m, chiếc kia xuống 15 m trong 8 giây.
+
+Phần dễ vướng ở đây là có tới 5 worker cùng nhìn thấy một cặp UAV. Nhóm dùng khóa Redis để chọn worker điều phối và đặt khoảng nghỉ 10 giây cho từng cặp, tránh gửi lệnh liên tục qua mỗi lần quét.
+
+## Một bản tin đi qua những đâu?
+
+Lấy luôn STRESS-001 làm ví dụ. Simulator gửi dữ liệu lên topic `uav/STRESS-001/telemetry`. EMQX nhận bản tin rồi chuyển cho một worker xử lý. Trên cụm K3s, đường đi của dữ liệu trông như sau.
+
+```text
+Simulator ── MQTT ──▶ EMQX ──▶ Worker
+                                 ├──▶ Redis        Vị trí mới nhất
+                                 └──▶ TimescaleDB  Lịch sử bay
+
+Dashboard ── HTTP ──▶ FastAPI ──▶ Redis / TimescaleDB / MinIO
+```
+
+Với Redis, mỗi UAV có một key riêng, chẳng hạn `uav:latest:STRESS-001`. Bản tin mới tới thì worker cập nhật lại key đó. Còn với TimescaleDB, worker gom các điểm bay vào hàng đợi rồi ghi theo lô. Cấu hình mặc định là 200 dòng hoặc 0,5 giây, tùy điều kiện nào đến trước.
+
+Có một chi tiết trong cấu hình MQTT mà mình thấy đáng chú ý nhất khi chạy nhiều worker.
+
+```text
+$share/workers/uav/+/telemetry
+```
+
+Dấu `+` khớp với ID của từng chiếc. Phần thú vị nằm ở `$share/workers`. Nếu cả 4 worker cùng subscribe theo kiểu thông thường vào `uav/+/telemetry`, một bản tin có thể được chuyển đến cả 4. Trong khi đó, tụi mình chỉ cần một worker nhận việc ghi điểm bay ấy.
+
+Với shared subscription, EMQX chọn một thành viên trong nhóm để chuyển bản tin. Đến lúc đo trên AWS, từng worker nhận khoảng 121–122 bản tin/giây. Cộng cả 4 lại thì ra đúng con số gần 487 ở đầu bài.
+
+## Từ đường bay đến file nhật ký
+
+![Danh sách nhật ký chuyến bay trong MinIO cùng các nút xem, tải JSON và CSV](images/ui_logs.png)
+
+*Trong tab Nhật ký chuyến bay, mình có thể mở lại một file hoặc tải về dạng JSON hay CSV.*
+
+Để vẽ đường bay, API cho phép chọn khoảng thời gian và giới hạn số điểm trả về. Khi lấy mẫu thưa hơn, hàm xử lý trong bộ nhớ giữ điểm đầu và điểm cuối nếu còn ít nhất hai vị trí để vẽ. Còn nút lưu nhật ký gọi `POST /api/logs/archive/{uav_id}` để lấy hành trình đầy đủ. File lưu cả ID, thời điểm xuất, nguồn dữ liệu, số điểm và danh sách tọa độ.
+
+## Chạy thử trên laptop
+
+Bản local dùng Docker Compose. Giao diện React và Leaflet được đóng gói cùng Nginx. Từ thư mục gốc của dự án, tụi mình chạy hai lệnh sau rồi mở dashboard ở `localhost:8501`.
+
+```sh
+cp .env.example .env
+docker compose up -d --build
+```
+
+### Từ Compose sang K3s
+
+Tụi mình dựng một cụm K3s một node bằng k3d trên Docker Desktop. Manifest của nhóm có hai pod EMQX, Redis, MinIO, TimescaleDB và simulator. Phần web có Nginx và Traefik. Riêng lượt đo tải chỉ chạy các thành phần xử lý dữ liệu, API và Prometheus, không bật frontend, Ingress hay Grafana. API và worker chạy thành hai Deployment riêng. Cả hai đều được phép tăng từ 2 lên tối đa 5 pod, với mục tiêu CPU bằng 60% mức request của mỗi pod.
+
+Để chuyển sang tải cao và theo dõi HPA, mình dùng hai lệnh này trên cụm đã cài sẵn các service của đồ án.
+
+```sh
+kubectl -n uav-system set env deploy/uav-simulator \
+  SIMULATOR_MODE=stress NUM_UAVS=50 PUBLISH_INTERVAL=0.1
+
+kubectl -n uav-system get hpa -w
+```
+
+Sau khoảng **55 giây**, cả 5 pod worker đã Ready. Phía API vẫn chỉ có 2 pod. Cũng hợp lý, vì lúc này mình vừa tăng số UAV gửi dữ liệu chứ có mở thêm cái dashboard nào đâu.
+
+![Prometheus hiển thị 2 API và 5 worker ở trạng thái UP](images/prometheus_targets.png)
+
+*Trong trang Targets của Prometheus, nhóm backend-api có 2/2 và backend-worker có 5/5 endpoint trả lời. Đây là chỗ tụi mình kiểm tra trước khi đọc các biểu đồ.*
+
+![Grafana hiển thị 5 worker, 2 API và đồ thị số bản tin MQTT mỗi giây](images/grafana_overview.png)
+
+*Dashboard Grafana của dự án. Mình hay nhìn hai ô cạnh nhau ở hàng giữa để xem tốc độ nhận bản tin và thời gian ghi một lô xuống database.*
+
+Hạ tải về 5 chiếc thì mất khoảng 109 giây để số worker trở về 2. Thành ra nếu vừa đổi cấu hình xong đã chạy lượt tiếp theo, rất có thể mình đang đo 5 chiếc UAV với cả 5 worker của lượt trước. Ở lần đo lại, tụi mình đợi số pod về 2 rồi chờ thêm 30 giây mới bắt đầu lấy mẫu.
+
+### Năm worker có phải là năm máy ảo?
+
+Trong bài lab IaaS này, Docker Desktop chạy một máy ảo Linux trên laptop với 20 CPU logic và khoảng 7,57 GiB RAM dùng chung. Bên trong đó, k3d dựng cụm uav-exp với đúng một node K3s. Khi HPA tăng số worker, cả 5 pod vẫn chia nhau tài nguyên trên cùng một máy.
+
+Mình tham gia dựng và kiểm tra hạ tầng cùng nhóm, theo dõi CPU, RAM của pod và ghi lại các mốc tăng tải. Trong [log máy ảo Docker Desktop](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/docker-vm.log) lúc 23 giờ 29 ngày 17/12 theo giờ Việt Nam, mình tìm được các nhãn của cụm trong truy vấn Docker API.
+
+```text
+k3d.cluster=uav-exp
+k3d.role=server
+k3d.version=v5.9.0
+k3d.cluster.network=k3d-uav-exp
+```
+
+Đây là lúc kiểm tra lại cụm sau khi đo. Để biết số worker thay đổi vào lúc nào, mình dùng [script theo dõi HPA](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/k3s_clean_check.py). Ở giây 1,2 có 2 worker sẵn sàng, giây 33,3 có 3 và giây 54,7 có đủ 5. API vẫn giữ 2 pod. Trong [một lần lấy mẫu khi tải cao](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/results/k3s-local/extended.json), mỗi worker dùng 137–155 millicore CPU và 65–66 MiB RAM.
+
+Mình để [log và bảng số liệu hạ tầng](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/README.md) cạnh mã nguồn. Vì chỉ có một node, bài thử xóa pod ở cuối bài chỉ đo được khả năng khôi phục khi máy chủ vẫn hoạt động.
+
+## V2 · CD trên Kubernetes và bài thử rút một worker
 
 Mình chọn một trong hai worker node để bảo trì. Trước khi rút node này, mình kiểm tra cả hai dịch vụ đã có bản sao trên worker còn lại.
 
@@ -54,7 +175,7 @@ Mình dựng cùng cấu hình trên Docker Desktop và chạy thêm [pod giả 
 
 Cả hai cụm đã được gỡ sau khi thử. Bài này kiểm tra bảo trì worker chạy ứng dụng. Mình chưa thử mất cả máy chủ hay mất worker chứa dữ liệu. [Cách dựng lại](https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/kind) · [Bốn file log từ GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/tree/main/experiments/kind-cd) · [Workflow](https://github.com/lazy128/uav-cloud-monitoring/blob/main/.github/workflows/checks.yml).
 
-## Kiến trúc AWS · Ai được phép gửi lệnh cho UAV?
+## Kiến trúc AWS v2 · Ai được phép gửi lệnh cho UAV?
 
 Mình muốn chia sẻ đường dẫn bản đồ để người khác theo dõi UAV, nhưng chỉ người có mã điều khiển mới được phép gửi lệnh quay về.
 
@@ -110,7 +231,7 @@ Khi chạy đầy đủ v2, mình muốn đo thêm hai điều. Một là độ 
 
 *Sơ đồ dùng [bộ icon chính thức của AWS](https://aws.amazon.com/architecture/icons/). [Mở bản SVG](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/aws-v2.svg) để xem chi tiết.*
 
-## Lab AWS · Đi thẳng vào S3 có đọc được file không?
+## Lab AWS v2 · Đi thẳng vào S3 có đọc được file không?
 
 Ngày 27/12/2026, mình dựng riêng một phần hạ tầng v2 ở Sydney để thử. Mình đặt một file index.html vào bucket S3 riêng tư, cho CloudFront ký yêu cầu bằng Origin Access Control (OAC), rồi mở cùng file đó theo hai đường.
 
@@ -175,3 +296,91 @@ Terraform mất 1 phút 26 giây để tạo NAT gateway, 2 phút 53 giây cho C
 Terraform đã tạo rồi gỡ đủ 72 tài nguyên, tính cả từng rule và liên kết. Mình kiểm tra lại state và đối chiếu 14 nhóm tài nguyên qua AWS CLI sau khi gỡ. Mười ảnh trên đã được cắt và che mã định danh.
 
 [Cấu hình Terraform của lab](https://github.com/lazy128/uav-cloud-monitoring/tree/main/experiments/aws-v2) · [Ba phản hồi HTTP (JSON)](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/aws-v2/probe.json)
+
+## V1 · Triển khai trên AWS và kiểm tra từng dịch vụ
+
+Sáu ảnh dưới đây là ảnh nhóm chụp tại Sydney trong đợt triển khai ngày 17/12/2026. Mình trích phần liên quan của từng màn hình và bỏ các mã định danh. Các ảnh được chụp ở nhiều thời điểm, còn số liệu trong bảng lấy từ các lượt đo riêng.
+
+Trong đợt đo ở Sydney, nhóm gọi API qua mạng riêng trong VPC, không đi qua CloudFront hay ALB. Simulator và EMQX chạy cùng trên EC2. Khi thử dừng một worker trên Fargate, nhóm vẫn giữ máy EC2 này hoạt động.
+
+Terraform khai báo hai kho image trên ECR cho backend và simulator, cùng các nhóm log trong CloudWatch. Trong đợt đo, nhóm dùng Systems Manager để chạy lệnh trên EC2 và theo dõi CPU qua CloudWatch. Tách API và worker thành hai service trên ECS giúp tụi mình đặt chính sách tăng giảm số task riêng cho từng bên.
+
+### ECS và EC2
+
+![Hai service API và worker trên ECS đều Active, mỗi service có hai task đang chạy](images/aws_ecs_services.png)
+
+*Nhìn cột Deployments and tasks ở bên phải. Cả API lẫn worker đều đang ở mức 2/2. Đây là cấu hình trước khi worker tăng lên 4 task.*
+
+Mỗi task Fargate được cấp 0,25 vCPU và 512 MiB RAM. Còn máy chạy EMQX và simulator là một EC2 loại `t3.small`. Lúc kiểm tra, máy ở trạng thái Running và qua cả ba bước kiểm tra của EC2.
+
+![EC2 t3.small đang chạy và đạt 3 trên 3 kiểm tra trạng thái](images/aws_ec2_emqx.png)
+
+Bên AWS, máy ảo mình theo dõi là EC2 chạy EMQX và simulator. [Log Terraform lần đầu](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-private-apply.log) ghi 19 giây để tạo máy. [Lần thứ hai](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-private-v2-apply.log) mất 16 giây. Mốc này chỉ tính tới lúc Terraform báo tạo xong EC2. Script còn đợi Systems Manager kết nối được và ECS ổn định mới bắt đầu đo.
+
+Trong [cấu hình riêng cho đợt đo](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/aws-lab/private-benchmark.patch), nhóm bỏ liên kết từ API tới ALB và cho máy EC2 gọi cổng 8000 của API và worker qua mạng riêng. Khi kết thúc, [log dọn tài nguyên](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-destroy-v2-apply.log) ghi nhận 42 tài nguyên được hủy, tính cả hai kho image ECR.
+
+### Redis, PostgreSQL và S3
+
+Trên màn hình giám sát, bấm vào STRESS-001 là mình cần vị trí mới nhất. Bên AWS, dữ liệu đó nằm ở ElastiCache Redis 7.1.0. Tụi mình dùng loại `cache.t4g.micro`.
+
+![ElastiCache Redis OSS 7.1.0 ở trạng thái Available](images/aws_elasticache.png)
+
+Cũng chiếc đó, nhưng khi kéo thanh thời gian về đầu chuyến bay, API đọc lịch sử từ PostgreSQL. Trên máy cá nhân, nhóm dùng TimescaleDB. Trên AWS, database chạy RDS PostgreSQL 16.13, loại `db.t4g.micro`.
+
+![RDS PostgreSQL trên db.t4g.micro ở trạng thái Available](images/aws_rds.png)
+
+Còn lúc bấm lưu nhật ký, backend lấy toàn bộ hành trình để tạo file JSON. Trong lượt thử trên AWS, xuất **8.447 điểm** của STRESS-001 lên S3 mất **413,2 ms**. Nhóm kiểm tra lại object và ghi nhận S3 đã mã hóa phía máy chủ bằng AES256.
+
+![S3 Console hiển thị một bucket lưu nhật ký](images/s3_header.png)
+
+![Vùng Sydney và ngày tạo của bucket trên S3](images/aws_s3.png)
+
+*Hai phần của cùng màn hình S3. Bucket lưu nhật ký nằm ở Sydney, vùng ap-southeast-2.*
+
+### CloudWatch ghi lại lúc tăng worker
+
+![CloudWatch CPUUtilization với đường xanh của worker và đường cam của API](images/aws_cloudwatch_ecs.png)
+
+*Đường xanh là CPU của worker, đường cam là API. Mỗi điểm trên biểu đồ là giá trị trung bình trong một phút.*
+
+Khoảng 22 giờ 35, tụi mình bật tải cao. Đường xanh lên gần 54% rồi nằm ngang suốt mấy phút. Đối chiếu với lịch sử Auto Scaling, ECS tăng lên 3 worker vào khoảng 22 giờ 42 và lên 4 vào khoảng 22 giờ 44. Lúc đó đường xanh đã hạ về quanh 40%. API vẫn giữ 2 task.
+
+## Tăng gấp đôi worker thì được gì?
+
+Đây là ba lượt cùng đặt simulator ở mức 50 UAV, mỗi chiếc gửi 10 lần/giây. Mỗi lượt đo kéo dài khoảng hai phút.
+
+| Môi trường | Worker | Bản tin nhận/s | Dòng ghi/s | p95 ghi một lô |
+| --- | ---: | ---: | ---: | ---: |
+| K3s trên laptop | 5 | 484,51 | 484,06 | 9,60 ms |
+| Fargate lúc đầu | 2 | 485,15 | 484,88 | 9,90 ms |
+| Fargate sau khi scale | 4 | 486,71 | 486,37 | 13,91 ms |
+
+*Cột cuối đo thời gian ghi database. Ví dụ, ở lượt Fargate đầu tiên, khoảng 95% số lô ghi xong trong 9,90 ms. Một điểm bay còn có thể phải chờ trong hàng đợi trước khi được ghi.*
+
+Quay lại câu hỏi ban đầu. 50 chiếc, mỗi chiếc gửi 10 lần một giây, tính ra nguồn phát chỉ nhắm tới **500 bản tin/giây**. Với 2 worker, backend đã nhận được khoảng 485. Thêm worker mà vẫn giữ nguyên simulator thì lấy đâu ra gần 1.000 bản tin mỗi giây để xử lý?
+
+Với ngưỡng CPU mục tiêu 45%, ECS đã chia tải cho nhiều task hơn. Nhưng nhìn sang cột cuối thì p95 ghi lô lại tăng từ 9,90 lên 13,91 ms. Thêm worker trong lượt này không làm cho từng lô ghi nhanh hơn.
+
+Còn chênh lệch giữa 500 và 487 thì sao? 500 là mức tính từ cấu hình simulator, 487 là số đo ở worker. Lấy hai số đó trừ nhau rồi báo mất 2,6% dữ liệu thì hơi oan cho cái broker.
+
+## Thử tắt một worker giữa chừng
+
+Lúc đang chạy 50 UAV trên AWS, tụi mình dừng một trong bốn worker. ECS mất **31,05 giây** để task thay thế chuyển sang RUNNING. Trong khoảng theo dõi đó, ba task còn lại vẫn nhận được 30.420 bản tin.
+
+Trên K3s, pod thay thế mất **7,4 giây** để Ready. Nhưng có một chi tiết dễ bỏ qua nếu chỉ ngồi nhìn terminal chờ pod lên lại. Script kiểm tra Redis cứ 50 ms đọc một lần và có 8 lần không tìm thấy key đang theo dõi. Chừng đó chưa đủ để kết luận bản đồ đứng hình liên tục 400 ms.
+
+Hai mốc Ready và RUNNING cũng khác nhau. Cụm K3s chỉ có một node, còn phép đo AWS đi trong mạng riêng của VPC, không qua ALB hay CloudFront. Mình sẽ không dùng hai con số này để kết luận bên nào phục hồi nhanh hơn cho người đang xem bản đồ.
+
+Lúc thử xóa một pod EMQX trên K3s, pod mới mất **23,77 giây** để Ready. Nhóm còn kiểm tra lại danh sách thành viên của cụm broker. Cả hai đã vào lại cụm.
+
+## Những gì tụi mình kiểm tra ngoài bản đồ
+
+Trong phép đo API, nhóm gọi bốn endpoint nội bộ, mỗi endpoint 200 lần ở từng mức tải. Tổng cộng là **1.600 request trên K3s và 1.600 trên AWS**, cả hai lượt đều không ghi nhận lỗi HTTP. Trên AWS, máy EC2 gọi thẳng một task API. Vì vậy các con số này chỉ mô tả đoạn bên trong VPC.
+
+Trong mã nguồn còn có 21 bài test cho backend và simulator. Có cả những tình huống nhìn bản đồ khó nhận ra, như khi ACK cũ về sau ACK mới, hàng đợi ghi database bị đầy hay hai worker cùng giành quyền gửi lệnh tránh va chạm. Lần chạy lại trên máy bằng pytest, cả 21 bài đều đạt. Những bài có dùng dịch vụ giả lập chỉ kiểm tra logic của ứng dụng.
+
+Quay lại hai con số 485 và 487. Thứ mình thấy rõ nhất sau khi ghép biểu đồ CloudWatch với bảng đo là cùng một lượng dữ liệu đã được chia cho nhiều worker hơn. Đến lúc tụi mình dừng một task, ba task còn lại vẫn nhận bản tin. Còn việc có đủ từng điểm bay từ lúc phát đến lúc lưu hay không thì riêng các bộ đếm này chưa trả lời được.
+
+---
+
+*Nhóm đo trên K3s và AWS ngày 17/12/2026. Sau khi dọn môi trường, lúc 00 giờ 17 ngày 18/12, nhóm kiểm tra lại Terraform và các nhóm tài nguyên AWS trong đợt thử. Không còn tài nguyên thử nghiệm nào trong danh sách kiểm tra. Ảnh dashboard, Prometheus và Grafana minh họa các lần chạy riêng.*
