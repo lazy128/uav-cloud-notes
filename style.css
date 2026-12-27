@@ -492,3 +492,19 @@ hr{
 .waf-meter{margin:0 18px;height:6px;background:#28394b;border-radius:3px;overflow:hidden}
 #poll-fill{height:100%;background:#4adeb5}
 #poll-result{padding:12px 18px 18px;font:14px/1.6 ui-monospace,monospace}
+
+.cd-demo{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:20px 0;border:1px solid var(--line-strong);border-radius:8px;overflow:hidden;background:var(--panel)}
+.cd-control{grid-column:1/-1;padding:12px 16px;color:var(--cyan);font-size:13px;background:var(--bar)}
+.cd-demo input{position:absolute;width:1px;height:1px;opacity:0}
+.cd-demo label{display:grid;place-items:center;padding:12px 4px;font-size:13px;cursor:pointer;text-align:center;border-bottom:2px solid var(--line);line-height:1.4}
+.cd-demo input:checked+label{background:var(--green-bg);color:var(--green);border-color:var(--green);font-weight:700}
+.cd-demo input:focus-visible+label{outline:2px solid var(--cyan);outline-offset:-4px}
+.cd-scene{display:none;grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:18px}
+#cd0:checked~.cd0,#cd1:checked~.cd1,#cd2:checked~.cd2{display:grid}
+.cd-scene div{padding:14px 6px;text-align:center;border:1px solid var(--line-strong);border-radius:6px;background:var(--win)}
+.cd-scene span{display:block;color:var(--dim);font-size:12px;margin-bottom:6px}
+.cd-scene b{color:var(--green);font-size:14px}
+.cd1 div:first-child b{color:var(--amber)}
+.cd-scene p,.cd-scene a{grid-column:1/-1;margin:0;font-size:13px}
+.cd-scene a{justify-self:start}
+@media(max-width:500px){.cd-scene{gap:8px;padding:10px}.cd-scene b,.cd-demo label{font-size:12px}}

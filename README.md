@@ -1,8 +1,8 @@
 # Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate
 
-[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
+[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [CD trên Kubernetes 3 node](https://lazy128.github.io/uav-cloud-notes/#cd-k8s) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
 
-[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 27/12/2026 · Cloud Computing / MQTT / Kubernetes
+[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 28/12/2026 · Cloud Computing / MQTT / Kubernetes
 
 Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.
 
@@ -129,6 +129,52 @@ k3d.cluster.network=k3d-uav-exp
 
 Mình để [log và bảng số liệu hạ tầng](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/README.md) cạnh mã nguồn. Vì chỉ có một node, bài thử xóa pod ở cuối bài chỉ đo được khả năng khôi phục khi máy chủ vẫn hoạt động.
 
+## CD trên Kubernetes · Rút một worker thì bốn pod đi đâu?
+
+Ở bài K3s của nhóm, “worker” là tiến trình nhận bản tin MQTT. Trong lần thử này, mình muốn bảo trì cả một **worker node**. Nếu máy đang chạy một nửa số pod ứng dụng ngừng nhận việc, mình còn xem được vị trí UAV mới nhất không?
+
+Ngày 28/12/2026, mình đẩy commit **855c97b** lên main. Sau khi năm job kiểm tra chạy xong, [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/runs/52147970610) tự dựng một cụm kind gồm một control plane và hai worker. Pipeline build image FastAPI và Nginx, gắn mã commit lên cả hai rồi nạp vào từng worker. Mình không cần bấm deploy.
+
+![Sáu job của GitHub Actions trên main, gồm năm job kiểm tra và một job deploy](images/cd-workflow.png)
+
+*Lượt chạy số 7 mất 3 phút 24 giây. Riêng bước triển khai và kiểm tra trên Kubernetes mất 2 phút 26 giây.*
+
+Mình dùng [ba node Kubernetes v1.34.0](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/nodes.log) chạy trong Docker trên cùng một máy của GitHub. Mỗi worker ban đầu chạy một pod backend và một pod frontend. Ở lab này, mỗi backend vừa nhận MQTT vừa phục vụ API. Redis, Mosquitto và MinIO cùng nằm trong một pod trên worker thứ hai.
+
+### Thử chuyển hết ứng dụng sang worker thứ hai
+
+Mình đặt PodDisruptionBudget riêng cho frontend và backend. Mỗi bên phải còn ít nhất một pod khả dụng khi Kubernetes xét yêu cầu di dời. Sau đó mình chạy kubectl drain trên worker thứ nhất và đợi các pod thay thế sẵn sàng.
+
+| Mốc | Worker 1 | Worker 2 | Bản tin đọc lại qua HTTP 200 |
+| --- | --- | --- | --- |
+| Trước khi drain | 1 API · 1 web | 1 API · 1 web | [CD-f0e1aad7da](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/deploy.log) |
+| Đã drain | Không nhận pod | 2 API · 2 web | [CD-28745d7232](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/drain.log) |
+| Cân bằng lại | 1 API · 1 web | 1 API · 1 web | [CD-b88a066df4](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/drain.log) |
+
+Điểm mình dễ nhầm nhất là lệnh uncordon. Lệnh này cho worker nhận pod mới nhưng bốn pod đang chạy vẫn ở nguyên trên worker thứ hai. Mình dùng Eviction API để di dời lần lượt một pod của mỗi dịch vụ, rồi kiểm tra lại tên node của cả bốn pod.
+
+Mỗi lần kiểm tra, script gửi một mã UAV mới qua MQTT. Mình chỉ tính là đạt khi gọi /api/uavs qua Nginx và đọc lại đúng mã, đúng độ cao 55 m. [Log drain](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/drain.log) cho thấy việc đọc thành công sau khi chuyển pod và sau khi cân bằng lại. Mình không gửi yêu cầu liên tục trong lúc chuyển nên chưa thể kết luận có gián đoạn hay không.
+
+### Đẩy thử một bản có readiness probe sai
+
+Mình cố tình đổi đường dẫn kiểm tra của backend từ /health/ready thành /invalid-readiness-drill. Pod mới không qua được kiểm tra. Sau 25 giây, script triển khai gọi rollout undo. Kubernetes dùng lại cấu hình revision 1 và ghi nhận lần khôi phục là **revision 3**.
+
+![Các bước thực thi job Deploy UAV to Kubernetes, gồm drain, rollback và xóa cụm](images/cd-steps.png)
+
+*Bước kiểm tra rollback chỉ đạt khi image, đường dẫn readiness và số revision đều đúng, rồi ứng dụng xử lý được bản tin mới.*
+
+Sau khi khôi phục, [log rollback](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/rollback.log) ghi nhận mã **CD-18a1886373** qua HTTP 200. Script cũng ghi và tìm lại được nhật ký trong MinIO. Lệnh điều khiển thiếu token trả HTTP 401 như dự kiến.
+
+### Mở lại bản đồ trên cụm local
+
+Mình dựng cùng cấu hình trên Docker Desktop và chạy thêm [pod giả lập](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/local-fleet.txt) cho năm UAV. Trong ảnh, UAV-04 đã bay ra ngoài bán kính 1,2 km. Bốn chiếc còn lại vẫn ở trong vùng xanh.
+
+![Dashboard Kubernetes local với năm UAV, một cảnh báo UAV-04 lệch hành lang](images/cd-dashboard.png)
+
+*Ảnh chụp qua cổng 18501 trên máy mình. Pipeline trên GitHub dùng từng bản tin thử riêng để kiểm tra đường đi của dữ liệu.*
+
+Cả hai cụm đã được gỡ sau khi thử. Bài này kiểm tra bảo trì worker chạy ứng dụng. Mình chưa thử mất cả máy chủ hay mất worker chứa dữ liệu. [Cách dựng lại](https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/kind) · [Bốn file log từ GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/tree/main/experiments/kind-cd) · [Workflow](https://github.com/lazy128/uav-cloud-monitoring/blob/main/.github/workflows/checks.yml).
+
 ## Vì sao tụi mình chọn kiến trúc này?
 
 Thử đóng hết các tab đang mở bản đồ. Cả 50 chiếc vẫn bay, vẫn gửi dữ liệu và lát nữa mở lại mình vẫn muốn xem được đoạn vừa rồi. Đó là lý do tụi mình tách hẳn phần nhận dữ liệu từ UAV ra khỏi phần phục vụ người xem.
@@ -191,7 +237,7 @@ Mặc định dashboard hỏi vị trí mỗi 3 giây. Một tab mở liên tụ
 
 ### Làm sao biết một bản cập nhật bị lỗi?
 
-Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml) để chạy test, build image và kiểm tra Terraform. Bước phát hành chạy thủ công, dùng OIDC lấy quyền tạm thời. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về phiên bản cũ, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.
+Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml) để chạy test, build image và kiểm tra Terraform. Riêng workflow phát hành lên AWS ECS vẫn chạy thủ công và dùng OIDC lấy quyền tạm thời. Mình đã chạy CD trên cụm kind, chưa chạy workflow ECS này. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về phiên bản cũ, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.
 
 [Dashboard CloudWatch](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/observability.tf) gom tám cảnh báo. Chẳng hạn, nếu API bắt đầu trả nhiều lỗi 5xx, mình sẽ xem target nào không qua được health check, đối chiếu với lần phát hành gần nhất rồi xem log của task đó. SNS nhận thông báo khi cảnh báo bật và khi chỉ số trở lại bình thường.
 
