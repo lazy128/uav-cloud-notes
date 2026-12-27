@@ -1,8 +1,8 @@
 # Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate
 
-[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
+[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
 
-[lazy128](https://github.com/lazy128) · 24/12/2026 · Cloud Computing / MQTT / Kubernetes
+[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 27/12/2026 · Cloud Computing / MQTT / Kubernetes
 
 Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.
 
@@ -155,7 +155,7 @@ Trong bài tập nhóm, tụi mình tập trung đo tốc độ nhận bản tin
 
 ![Sơ đồ v2 với CloudFront, WAF, ALB, ba lớp subnet, ECS, EMQX, Redis, RDS và cảnh báo](images/aws-v2.png)
 
-*Bấm vào ảnh để xem từng cổng. Mỗi khung subnet đại diện cho một cặp subnet ở hai AZ. Sơ đồ mô tả cấu hình Terraform v2. Các số đo ngày 17/12 và ảnh Console phía dưới thuộc bài lab v1.*
+*Bấm vào ảnh để xem từng cổng. Mỗi khung subnet đại diện cho một cặp subnet ở hai AZ. Sơ đồ mô tả cấu hình Terraform v2. Phần lab ngày 27/12 ghi rõ những thành phần mình đã dựng trên AWS. Số liệu ngày 17/12 thuộc bản v1.*
 
 ### Cùng một bản đồ, hai loại yêu cầu
 
@@ -199,9 +199,75 @@ Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/act
 
 Mình chạy 25 test backend, 9 test frontend, kiểm tra TypeScript và build giao diện. Terraform đã qua validate và hai bài test mô phỏng, một cho mạng, một cho toàn bộ cấu hình. [Hướng dẫn triển khai](https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/v2#readme) ghi các bước để kiểm tra tiếp trên AWS.
 
-Còn hai điều mình muốn đo khi có môi trường thật. Một là độ trễ khi đi hết đường CloudFront → ALB → API. Hai là thời gian phục hồi nếu chính máy chạy EMQX gặp sự cố. Bản v2 có hai AZ nhưng vẫn dùng một broker, một NAT và mỗi kho dữ liệu chỉ có một máy. Kết quả thay worker trong bài lab cũ chưa trả lời được hai câu này.
+Khi chạy đầy đủ v2, mình muốn đo thêm hai điều. Một là độ trễ khi đi hết đường CloudFront → ALB → API. Hai là thời gian phục hồi nếu chính máy chạy EMQX gặp sự cố. Bản v2 có hai AZ nhưng vẫn dùng một broker, một NAT và mỗi kho dữ liệu chỉ có một máy. Kết quả thay worker trong bài lab cũ chưa trả lời được hai câu này.
 
 *Sơ đồ dùng [bộ icon chính thức của AWS](https://aws.amazon.com/architecture/icons/). [Mở bản SVG](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/aws-v2.svg) để xem chi tiết.*
+
+## V2 · Đi thẳng vào S3 có đọc được file không?
+
+Ngày 27/12/2026, mình dựng riêng một phần hạ tầng v2 ở Sydney để thử. Mình đặt một file index.html vào bucket S3 riêng tư, cho CloudFront ký yêu cầu bằng Origin Access Control (OAC), rồi mở cùng file đó theo hai đường.
+
+| Giờ UTC | Đường truy cập | HTTP | Kết quả |
+| --- | --- | --- | --- |
+| 13:13:23 | CloudFront · lần 1 | 200 | Đúng nội dung · Miss |
+| 13:13:24 | CloudFront · lần 2 | 200 | Đúng nội dung · Hit |
+| 13:13:24 | S3 · không ký | 403 | Từ chối truy cập |
+
+Lượt đầu CloudFront lấy file từ S3. Một giây sau, mình nhận lại đúng nội dung từ cache. Khi bỏ qua CloudFront và gọi trực tiếp URL của file bằng một yêu cầu không ký, mình nhận 403. Đây là kết quả cho file thử này. Mình chưa đo độ trễ của API.
+
+![Distribution CloudFront của lab ở trạng thái Enabled](images/v2-cloudfront.png)
+
+*CloudFront chỉ dùng một origin S3 trong lần thử này. Bucket policy cấp quyền đọc cho đúng distribution.*
+
+![Bốn rule WAF gồm ApiPerIp và ba nhóm rule AWS quản lý](images/v2-waf.png)
+
+*Web ACL gắn với CloudFront. Cả bốn mục đều ở chế độ Count. Hai lượt tải file tĩnh không đi qua đường dẫn `/api/*` nên chưa thử được ngưỡng theo IP.*
+
+### Từ ALB vào API, cổng nào mở?
+
+Mình tạo ALB và target group để kiểm tra cách đặt subnet và gắn security group. Lần này mình chưa có tên miền và chứng chỉ ACM cho origin, nên dừng trước bước tạo listener HTTPS. API, worker, broker và các kho dữ liệu chưa chạy trong lab này.
+
+![VPC Resource Map với sáu subnet trên ap-southeast-2a và ap-southeast-2b](images/v2-vpc1.png)
+
+*Mỗi AZ có một subnet public, một subnet ứng dụng và một subnet dữ liệu. Console hiện bốn bảng định tuyến vì còn có bảng mặc định của VPC.*
+
+![NAT gateway ở trạng thái Available](images/v2-nat.png)
+
+*Hai subnet ứng dụng dùng chung một NAT gateway. Đường đến S3 có gateway endpoint riêng. Nếu AZ chứa NAT gặp sự cố, cả hai subnet ứng dụng có thể mất đường ra Internet.*
+
+![Application Load Balancer ở trạng thái Active trên hai AZ](images/v2-alb.png)
+
+*ALB đã Active ở hai AZ. Target group vẫn trống, nên trạng thái này chưa cho biết API có phục vụ được yêu cầu hay không.*
+
+![Security group API chỉ có một rule inbound TCP 8000](images/v2-inbound.png)
+
+*Inbound của API chỉ nhận TCP 8000 từ security group của ALB. Không có rule mở cổng 8000 cho mọi địa chỉ IP.*
+
+![Bốn rule outbound của API cho Redis, HTTPS, MQTT và PostgreSQL](images/v2-outbound.png)
+
+*Outbound của API cho phép đến Redis qua 6379, EMQX qua 1883 và PostgreSQL qua 5432 theo từng security group đích. Riêng HTTPS 443 vẫn cho phép đến mọi địa chỉ IPv4.*
+
+### Nếu chưa chạy ứng dụng thì CloudWatch hiện gì?
+
+![Tám cảnh báo CloudWatch ở trạng thái Insufficient data](images/v2-alarms.png)
+
+*Lúc chụp, cả tám alarm đều hiện Insufficient data. Mình đã tạo dashboard và đặt ngưỡng, nhưng chưa có tải để kiểm tra lúc alarm bật và lúc phục hồi.*
+
+![Topic SNS tiêu chuẩn của lab](images/v2-sns.png)
+
+*Các alarm trỏ đến topic SNS này. Mình chưa đăng ký email nhận cảnh báo nên chưa kiểm tra được khâu gửi đến hộp thư.*
+
+![Năm mục trong Secrets Manager, chỉ có metadata](images/v2-secrets.png)
+
+*Mình chỉ tạo tên cho năm mục trong Secrets Manager. Không có mật khẩu hoặc token thật trong lab.*
+
+### Dọn lab sau khi chụp
+
+Terraform mất 1 phút 26 giây để tạo NAT gateway, 2 phút 53 giây cho CloudFront và 2 phút 55 giây cho ALB. Các bước có chạy song song. Mình dùng các mốc này để ước lượng thời gian dựng lab.
+
+Terraform đã tạo rồi gỡ đủ 72 tài nguyên, tính cả từng rule và liên kết. Mình kiểm tra lại state và đối chiếu 14 nhóm tài nguyên qua AWS CLI sau khi gỡ. Mười ảnh trên đã được cắt và che mã định danh. Phần bên dưới là ảnh v1 của nhóm.
+
+[Cấu hình Terraform của lab](https://github.com/lazy128/uav-cloud-monitoring/tree/main/experiments/aws-v2) · [Ba phản hồi HTTP (JSON)](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/aws-v2/probe.json)
 
 ## V1 · Mở AWS Console xem từng dịch vụ
 
