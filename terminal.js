@@ -130,3 +130,29 @@ if (prog) {
     prog.style.width = h > 0 ? Math.min(100, (window.scrollY / h) * 100) + '%' : '0%';
   }, { passive: true });
 }
+
+// One fleet poll per interval, on one shared IP. This estimate makes no requests.
+const tabs = document.getElementById('tab-slider');
+const period = document.getElementById('period-slider');
+function estimatePolls() {
+  const total = Math.round(Number(tabs.value) * 300 / Number(period.value));
+  const limit = 3000;
+  const fmt = new Intl.NumberFormat('vi-VN');
+  document.getElementById('tab-count').textContent = tabs.value;
+  document.getElementById('period-count').textContent = period.value + ' s';
+  const fill = document.getElementById('poll-fill');
+  fill.style.width = Math.min(100, total * 100 / limit) + '%';
+  fill.style.background = total > limit ? '#ffad65' : '#4adeb5';
+  const message = total === limit ? 'vừa chạm ngưỡng'
+    : total > limit ? 'vượt ngưỡng ' + fmt.format(total - limit) + ' lượt'
+    : 'còn ' + fmt.format(limit - total) + ' lượt tới ngưỡng';
+  document.getElementById('poll-result').textContent = fmt.format(total) + ' yêu cầu · ' + message;
+}
+tabs.addEventListener('input', estimatePolls);
+period.addEventListener('input', estimatePolls);
+document.getElementById('reset-poll').onclick = () => {
+  tabs.value = '30';
+  period.value = '3';
+  estimatePolls();
+};
+estimatePolls();

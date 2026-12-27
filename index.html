@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>50 UAV trên K3s và AWS Fargate · lazy128</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body id="top">
   <div class="terminal">
@@ -25,11 +25,12 @@
         <a href="#nhat-ky">3:logs</a>
         <a href="#k3s">4:k3s</a>
         <a href="#iaas-vm">5:vm</a>
-        <a href="#kien-truc">6:aws-arch</a>
-        <a href="#aws-console">7:console</a>
-        <a href="#thu-tai">8:load</a>
-        <a href="#su-co">9:failover</a>
-        <a href="#kiem-thu">10:tests</a>
+        <a href="#kien-truc">6:aws-v1</a>
+        <a href="#aws-v2">7:aws-v2</a>
+        <a href="#aws-console">8:console</a>
+        <a href="#thu-tai">9:load</a>
+        <a href="#su-co">10:failover</a>
+        <a href="#kiem-thu">11:tests</a>
         <span class="spacer"></span>
         <a class="ext" href="https://lazy128.github.io/tmc-architecture-notes/">tmc-notes ↗</a>
       </nav>
@@ -43,12 +44,12 @@
       <div class="meta-box">
         <div><span>Workload</span><b>50 UAVs · 10 Hz (~500 msg/s)</b></div>
         <div><span>Platforms</span><b>K3s (k3d) · AWS ECS Fargate</b></div>
-        <div class="ok"><span>Throughput</span><b>485.15 msg/s · 9.90 ms p95</b></div>
-        <div class="ok"><span>Checks</span><b>21/21 pytest · 3,200 reqs OK</b></div>
+        <div class="ok"><span>V1 throughput</span><b>485.15 msg/s · 9.90 ms p95</b></div>
+        <div class="ok"><span>V1 checks</span><b>21/21 pytest · 3,200 reqs OK</b></div>
       </div>
       <section class="bench-cli" aria-label="Tóm tắt số liệu đo thực tế">
         <div class="bench-head">
-          <span><span class="live">● BENCHMARK SNAPSHOT</span> &nbsp;./uav-bench --interactive</span>
+          <span><span class="live">● V1 BENCHMARK</span> &nbsp;./uav-bench --interactive</span>
           <span>17/12/2026 · K3s &amp; Sydney</span>
         </div>
         <div class="bench-tabs">
@@ -61,8 +62,9 @@
       </section>
     </div>
 
+    <div class="v2-jump"><a href="#aws-v2">↳ AWS v2 · Kiến trúc và quyền điều khiển</a> <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">CI ↗</a></div>
     <article><h1>Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate</h1>
-<p class="meta"><a href="https://github.com/lazy128">lazy128</a> · 24/12/2026 · Cloud Computing / MQTT / Kubernetes</p><div class="toc"><a href="https://github.com/lazy128/uav-cloud-monitoring"><strong>Mã nguồn trên GitHub ↗</strong></a><a href="#dieu-khien">Điều khiển UAV</a><a href="#mqtt">MQTT</a><a href="#nhat-ky">Nhật ký</a><a href="#k3s">K3s</a><a href="#iaas-vm">Log VM</a><a href="#kien-truc">Kiến trúc AWS</a><a href="#aws-console">Ảnh AWS Console</a><a href="#thu-tai">Thử tải</a><a href="#su-co">Sự cố</a><a href="#kiem-thu">Kiểm thử</a></div>
+<p class="meta"><a href="https://github.com/lazy128">lazy128</a> · 24/12/2026 · Cloud Computing / MQTT / Kubernetes</p><div class="toc"><a href="https://github.com/lazy128/uav-cloud-monitoring"><strong>Mã nguồn trên GitHub ↗</strong></a><a href="#dieu-khien">Điều khiển UAV</a><a href="#mqtt">MQTT</a><a href="#nhat-ky">Nhật ký</a><a href="#k3s">K3s</a><a href="#iaas-vm">Log VM</a><a href="#kien-truc">Kiến trúc AWS</a><a href="#aws-v2"><strong>AWS v2</strong></a><a href="#aws-console">Ảnh Console v1</a><a href="#thu-tai">Thử tải</a><a href="#su-co">Sự cố</a><a href="#kiem-thu">Kiểm thử</a></div>
 <p>Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.</p>
 <p>Vậy thêm 2 worker để làm gì?</p>
 <p>Để giải thích vụ này, mình quay lại cái màn hình tụi mình dùng để demo trước.</p>
@@ -135,7 +137,42 @@ k3d.cluster.network=k3d-uav-exp</pre>
 <p><strong>Ở phía UAV</strong>, simulator gửi MQTT thẳng tới EMQX trên EC2. Dữ liệu này không đi vòng qua CDN. Worker trên Fargate giữ kết nối với broker, cập nhật ElastiCache Redis và ghi lịch sử vào RDS PostgreSQL. Trong Terraform, S3 có VPC endpoint và bucket lưu nhật ký tách riêng với bucket chứa giao diện.</p>
 <p>Trong lượt đo, simulator và EMQX cùng nằm trên một EC2. Tụi mình thử dừng worker trên Fargate, còn máy EC2 này vẫn chạy.</p>
 <p>Terraform khai báo hai kho image trên ECR cho backend và simulator, cùng các nhóm log trong CloudWatch. Trong đợt đo, nhóm dùng Systems Manager để chạy lệnh trên EC2 và theo dõi CPU qua CloudWatch. Tách API và worker thành hai service trên ECS giúp tụi mình đặt chính sách tăng giảm số task riêng cho từng bên.</p>
-<h2 id="aws-console">Mở AWS Console xem từng dịch vụ</h2>
+<h2 id="aws-v2">V2 · Ai được phép gửi lệnh cho UAV?</h2>
+<p>Khi xem lại bản demo, mình thử đặt một câu hỏi khác. Nếu gửi đường dẫn bản đồ cho một người bạn xem 50 chiếc UAV bay, mình có muốn bạn ấy bấm được nút cho cả đội hình quay về luôn không?</p>
+<p>Trong bài tập nhóm, tụi mình tập trung đo tốc độ nhận bản tin. Sang <a href="https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/v2">bản v2 mình làm thêm</a>, mình tách quyền xem bản đồ khỏi quyền gửi lệnh. Muốn hiểu tại sao cần làm cả ở AWS lẫn FastAPI, cứ lần theo một lần bấm nút trên hình này.</p>
+<a href="images/aws-v2.png"><img loading="lazy" src="images/aws-v2.png" width="2880" height="1760" style="width:100%;height:auto" alt="Sơ đồ v2 với CloudFront, WAF, ALB, ba lớp subnet, ECS, EMQX, Redis, RDS và cảnh báo"></a>
+<p><small>Bấm vào ảnh để xem từng cổng. Mỗi khung subnet đại diện cho một cặp subnet ở hai AZ. Sơ đồ mô tả cấu hình Terraform v2. Các số đo ngày 17/12 và ảnh Console phía dưới thuộc bài lab v1.</small></p>
+<h3>Cùng một bản đồ, hai loại yêu cầu</h3>
+<p>Mở trang web thì CloudFront lấy giao diện từ bucket S3 riêng qua OAC. Còn khi bấm cho UAV-01 quay về, trình duyệt gửi <code>POST /api/uavs/UAV-01/command</code>. Đường dẫn này đi qua WAF và CloudFront, tới ALB bằng HTTPS rồi mới vào FastAPI.</p>
+<p>ALB chỉ nhận kết nối từ dải IP dành cho CloudFront và kiểm tra thêm một header bí mật. Đến đây mình biết request đã đi qua đúng đường vào. Còn người bấm nút có quyền hay không thì <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/apps/backend/app/main.py">FastAPI kiểm tra riêng</a>.</p>
+<p>Ở bản v2, bạn vẫn xem được bản đồ khi chưa nhập mã. Mở mục <strong>Quyền điều khiển</strong> rồi nhập mã thì tab đó mới gửi kèm mã khi ra lệnh hoặc lưu nhật ký. Tải lại trang là mã mất. Mình giữ cách này cho dữ liệu mô phỏng vì cả nhóm vận hành vẫn dùng chung một mã, chưa có lịch sử thao tác theo từng người.</p>
+<p>Có một chi tiết dễ bỏ sót. Bản cũ đổi lỗi 403 và 404 thành trang chủ để React xử lý đường dẫn. Làm vậy với API thì lúc tìm một UAV không tồn tại, trình duyệt có thể nhận về cả trang HTML với mã 200. Trong v2 mình chỉ viết lại đường dẫn ở phần phục vụ giao diện, giữ nguyên mã lỗi của API.</p>
+<h3>Từ ALB có đi thẳng đến database được không?</h3>
+<p>Mình ghi từng kết nối trong <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/modules/network/main.tf">module mạng</a> rồi để Terraform tạo rule đi ra ở đầu gửi và rule đi vào ở đầu nhận. Lúc xem lại, mình chỉ cần đọc một bảng.</p>
+<div class="scroll"><table><tr><th>Nơi gửi</th><th>Nơi nhận</th><th>Cổng TCP</th></tr><tr><td>CloudFront</td><td>ALB</td><td>443</td></tr><tr><td>ALB</td><td>FastAPI</td><td>8000</td></tr><tr><td>API và worker</td><td>EMQX</td><td>1883</td></tr><tr><td>API và worker</td><td>Redis</td><td>6379</td></tr><tr><td>API và worker</td><td>PostgreSQL</td><td>5432</td></tr></table></div>
+<p>Vậy worker nhận bản tin bằng cách nào khi không mở cổng inbound? Worker chủ động kết nối đến EMQX, đăng ký topic rồi nhận bản tin trên chính kết nối đó. Lúc 50 chiếc đổi vị trí, loạt bản tin này vẫn đi thẳng qua MQTT. WAF chỉ thấy các request web.</p>
+<p>Mình chia VPC thành sáu subnet. ALB nằm ở lớp public. API, worker và máy EC2 chạy broker nằm ở lớp ứng dụng, không có IP public. Hai subnet dành cho Redis và PostgreSQL không có đường mặc định ra Internet. Ứng dụng đi S3 qua gateway endpoint, còn khi tải image thì đi qua NAT. Mình vẫn cho phép HTTPS đi ra ngoài từ lớp ứng dụng.</p>
+<h3>Nếu giới hạn request thì bản đồ có ngừng cập nhật?</h3>
+<p>Mặc định dashboard hỏi vị trí mỗi 3 giây. Một tab mở liên tục trong 5 phút sẽ gửi khoảng 100 lượt hỏi vị trí. Nếu cả lớp dùng chung một IP và mở 30 tab, riêng việc cập nhật bản đồ đã chạm mốc 3.000 lượt, chưa tính xem lại hành trình.</p>
+<section class="bench-cli waf-lab" aria-label="Ước tính số yêu cầu qua WAF">
+  <div class="bench-head"><span class="live">AWS WAF · COUNT</span><span>Ước tính trong 5 phút · cùng IP</span></div>
+  <div class="waf-controls">
+    <label>Số tab <output id="tab-count">30</output><input id="tab-slider" type="range" min="1" max="60" value="30"></label>
+    <label>Chu kỳ cập nhật <output id="period-count">3 s</output><input id="period-slider" type="range" min="1" max="10" value="3"></label>
+    <button class="btn" type="button" id="reset-poll">Đặt lại</button>
+  </div>
+  <div class="waf-meter"><div id="poll-fill"></div></div>
+  <div id="poll-result" aria-live="polite">3.000 yêu cầu · vừa chạm ngưỡng</div>
+</section>
+<p>Đó là lý do mình để <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/modules/waf/main.tf">AWS WAF</a> ở chế độ <strong>Count</strong> trước. Mình đặt ngưỡng theo IP cho <code>/api/*</code>, kèm ba nhóm rule của AWS. Trước khi bật chặn cần xem log để biết bao nhiêu yêu cầu hợp lệ sẽ bị ảnh hưởng. Phép tính 30 tab là ví dụ ước lượng.</p>
+<h3>Làm sao biết một bản cập nhật bị lỗi?</h3>
+<p>Mình thêm <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">GitHub Actions</a> để chạy test, build image và kiểm tra Terraform. Bước phát hành chạy thủ công, dùng OIDC lấy quyền tạm thời. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về phiên bản cũ, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.</p>
+<p><a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/observability.tf">Dashboard CloudWatch</a> gom tám cảnh báo. Chẳng hạn, nếu API bắt đầu trả nhiều lỗi 5xx, mình sẽ xem target nào không qua được health check, đối chiếu với lần phát hành gần nhất rồi xem log của task đó. SNS nhận thông báo khi cảnh báo bật và khi chỉ số trở lại bình thường.</p>
+<h3>Phần nào đã kiểm tra?</h3>
+<p>Mình chạy 25 test backend, 9 test frontend, kiểm tra TypeScript và build giao diện. Terraform đã qua validate và hai bài test mô phỏng, một cho mạng, một cho toàn bộ cấu hình. <a href="https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/v2#readme">Hướng dẫn triển khai</a> ghi các bước để kiểm tra tiếp trên AWS.</p>
+<p>Còn hai điều mình muốn đo khi có môi trường thật. Một là độ trễ khi đi hết đường CloudFront → ALB → API. Hai là thời gian phục hồi nếu chính máy chạy EMQX gặp sự cố. Bản v2 có hai AZ nhưng vẫn dùng một broker, một NAT và mỗi kho dữ liệu chỉ có một máy. Kết quả thay worker trong bài lab cũ chưa trả lời được hai câu này.</p>
+<p><small>Sơ đồ dùng <a href="https://aws.amazon.com/architecture/icons/">bộ icon chính thức của AWS</a>. <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/aws-v2.svg">Mở bản SVG</a> để xem chi tiết.</small></p>
+<h2 id="aws-console">V1 · Mở AWS Console xem từng dịch vụ</h2>
 <p>Sáu ảnh dưới đây là ảnh nhóm chụp tại Sydney trong đợt triển khai ngày 17/12/2026. Mình trích phần liên quan của từng màn hình và bỏ các mã định danh. Các ảnh được chụp ở nhiều thời điểm, còn số liệu trong bảng lấy từ các lượt đo riêng.</p>
 <h3>ECS và EC2</h3>
 <a href="images/aws_ecs_services.png"><img src="images/aws_ecs_services.png" alt="Hai service API và worker trên ECS đều Active, mỗi service có hai task đang chạy"></a>
@@ -199,6 +236,6 @@ k3d.cluster.network=k3d-uav-exp</pre>
     </div>
   </div>
 
-  <script src="terminal.js?v=2"></script>
+  <script src="terminal.js?v=3"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 # Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate
 
-[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
+[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
 
 [lazy128](https://github.com/lazy128) · 24/12/2026 · Cloud Computing / MQTT / Kubernetes
 
@@ -147,7 +147,63 @@ Trong lượt đo, simulator và EMQX cùng nằm trên một EC2. Tụi mình t
 
 Terraform khai báo hai kho image trên ECR cho backend và simulator, cùng các nhóm log trong CloudWatch. Trong đợt đo, nhóm dùng Systems Manager để chạy lệnh trên EC2 và theo dõi CPU qua CloudWatch. Tách API và worker thành hai service trên ECS giúp tụi mình đặt chính sách tăng giảm số task riêng cho từng bên.
 
-## Mở AWS Console xem từng dịch vụ
+## V2 · Ai được phép gửi lệnh cho UAV?
+
+Khi xem lại bản demo, mình thử đặt một câu hỏi khác. Nếu gửi đường dẫn bản đồ cho một người bạn xem 50 chiếc UAV bay, mình có muốn bạn ấy bấm được nút cho cả đội hình quay về luôn không?
+
+Trong bài tập nhóm, tụi mình tập trung đo tốc độ nhận bản tin. Sang [bản v2 mình làm thêm](https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/v2), mình tách quyền xem bản đồ khỏi quyền gửi lệnh. Muốn hiểu tại sao cần làm cả ở AWS lẫn FastAPI, cứ lần theo một lần bấm nút trên hình này.
+
+![Sơ đồ v2 với CloudFront, WAF, ALB, ba lớp subnet, ECS, EMQX, Redis, RDS và cảnh báo](images/aws-v2.png)
+
+*Bấm vào ảnh để xem từng cổng. Mỗi khung subnet đại diện cho một cặp subnet ở hai AZ. Sơ đồ mô tả cấu hình Terraform v2. Các số đo ngày 17/12 và ảnh Console phía dưới thuộc bài lab v1.*
+
+### Cùng một bản đồ, hai loại yêu cầu
+
+Mở trang web thì CloudFront lấy giao diện từ bucket S3 riêng qua OAC. Còn khi bấm cho UAV-01 quay về, trình duyệt gửi `POST /api/uavs/UAV-01/command`. Đường dẫn này đi qua WAF và CloudFront, tới ALB bằng HTTPS rồi mới vào FastAPI.
+
+ALB chỉ nhận kết nối từ dải IP dành cho CloudFront và kiểm tra thêm một header bí mật. Đến đây mình biết request đã đi qua đúng đường vào. Còn người bấm nút có quyền hay không thì [FastAPI kiểm tra riêng](https://github.com/lazy128/uav-cloud-monitoring/blob/main/apps/backend/app/main.py).
+
+Ở bản v2, bạn vẫn xem được bản đồ khi chưa nhập mã. Mở mục **Quyền điều khiển** rồi nhập mã thì tab đó mới gửi kèm mã khi ra lệnh hoặc lưu nhật ký. Tải lại trang là mã mất. Mình giữ cách này cho dữ liệu mô phỏng vì cả nhóm vận hành vẫn dùng chung một mã, chưa có lịch sử thao tác theo từng người.
+
+Có một chi tiết dễ bỏ sót. Bản cũ đổi lỗi 403 và 404 thành trang chủ để React xử lý đường dẫn. Làm vậy với API thì lúc tìm một UAV không tồn tại, trình duyệt có thể nhận về cả trang HTML với mã 200. Trong v2 mình chỉ viết lại đường dẫn ở phần phục vụ giao diện, giữ nguyên mã lỗi của API.
+
+### Từ ALB có đi thẳng đến database được không?
+
+Mình ghi từng kết nối trong [module mạng](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/modules/network/main.tf) rồi để Terraform tạo rule đi ra ở đầu gửi và rule đi vào ở đầu nhận. Lúc xem lại, mình chỉ cần đọc một bảng.
+
+| Nơi gửi | Nơi nhận | Cổng TCP |
+| --- | --- | ---: |
+| CloudFront | ALB | 443 |
+| ALB | FastAPI | 8000 |
+| API và worker | EMQX | 1883 |
+| API và worker | Redis | 6379 |
+| API và worker | PostgreSQL | 5432 |
+
+Vậy worker nhận bản tin bằng cách nào khi không mở cổng inbound? Worker chủ động kết nối đến EMQX, đăng ký topic rồi nhận bản tin trên chính kết nối đó. Lúc 50 chiếc đổi vị trí, loạt bản tin này vẫn đi thẳng qua MQTT. WAF chỉ thấy các request web.
+
+Mình chia VPC thành sáu subnet. ALB nằm ở lớp public. API, worker và máy EC2 chạy broker nằm ở lớp ứng dụng, không có IP public. Hai subnet dành cho Redis và PostgreSQL không có đường mặc định ra Internet. Ứng dụng đi S3 qua gateway endpoint, còn khi tải image thì đi qua NAT. Mình vẫn cho phép HTTPS đi ra ngoài từ lớp ứng dụng.
+
+### Nếu giới hạn request thì bản đồ có ngừng cập nhật?
+
+Mặc định dashboard hỏi vị trí mỗi 3 giây. Một tab mở liên tục trong 5 phút sẽ gửi khoảng 100 lượt hỏi vị trí. Nếu cả lớp dùng chung một IP và mở 30 tab, riêng việc cập nhật bản đồ đã chạm mốc 3.000 lượt, chưa tính xem lại hành trình.
+
+Đó là lý do mình để [AWS WAF](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/modules/waf/main.tf) ở chế độ **Count** trước. Mình đặt ngưỡng theo IP cho `/api/*`, kèm ba nhóm rule của AWS. Trước khi bật chặn cần xem log để biết bao nhiêu yêu cầu hợp lệ sẽ bị ảnh hưởng. Phép tính 30 tab là ví dụ ước lượng.
+
+### Làm sao biết một bản cập nhật bị lỗi?
+
+Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml) để chạy test, build image và kiểm tra Terraform. Bước phát hành chạy thủ công, dùng OIDC lấy quyền tạm thời. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về phiên bản cũ, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.
+
+[Dashboard CloudWatch](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/observability.tf) gom tám cảnh báo. Chẳng hạn, nếu API bắt đầu trả nhiều lỗi 5xx, mình sẽ xem target nào không qua được health check, đối chiếu với lần phát hành gần nhất rồi xem log của task đó. SNS nhận thông báo khi cảnh báo bật và khi chỉ số trở lại bình thường.
+
+### Phần nào đã kiểm tra?
+
+Mình chạy 25 test backend, 9 test frontend, kiểm tra TypeScript và build giao diện. Terraform đã qua validate và hai bài test mô phỏng, một cho mạng, một cho toàn bộ cấu hình. [Hướng dẫn triển khai](https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/v2#readme) ghi các bước để kiểm tra tiếp trên AWS.
+
+Còn hai điều mình muốn đo khi có môi trường thật. Một là độ trễ khi đi hết đường CloudFront → ALB → API. Hai là thời gian phục hồi nếu chính máy chạy EMQX gặp sự cố. Bản v2 có hai AZ nhưng vẫn dùng một broker, một NAT và mỗi kho dữ liệu chỉ có một máy. Kết quả thay worker trong bài lab cũ chưa trả lời được hai câu này.
+
+*Sơ đồ dùng [bộ icon chính thức của AWS](https://aws.amazon.com/architecture/icons/). [Mở bản SVG](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/aws-v2.svg) để xem chi tiết.*
+
+## V1 · Mở AWS Console xem từng dịch vụ
 
 Sáu ảnh dưới đây là ảnh nhóm chụp tại Sydney trong đợt triển khai ngày 17/12/2026. Mình trích phần liên quan của từng màn hình và bỏ các mã định danh. Các ảnh được chụp ở nhiều thời điểm, còn số liệu trong bảng lấy từ các lượt đo riêng.
 
