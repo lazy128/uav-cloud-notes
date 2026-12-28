@@ -141,6 +141,10 @@ Ngày 28/12/2026, mình đẩy commit **855c97b** lên main. Sau khi năm job ki
 
 Mình dùng [ba node Kubernetes v1.34.0](https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/nodes.log) chạy trong Docker trên cùng một máy của GitHub. Mỗi worker ban đầu chạy một pod backend và một pod frontend. Ở lab này, mỗi backend vừa nhận MQTT vừa phục vụ API. Redis, Mosquitto và MinIO cùng nằm trong một pod trên worker thứ hai.
 
+![Sơ đồ cụm Kubernetes 3 node trên kind gồm control-plane, worker, worker2, hai Deployment frontend và backend, pod dependencies, luồng drain và rollback](images/kind-k8s.png)
+
+*Bấm vào ảnh để phóng to. Sơ đồ vẽ bằng Excalidraw theo cấu hình trong `infra/kind` và lượt chạy số 7. [Mở bản SVG](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/kind/kind-k8s.svg) · [File Excalidraw](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/kind/kind-k8s.excalidraw).*
+
 ### Thử chuyển hết ứng dụng sang worker thứ hai
 
 Mình đặt PodDisruptionBudget riêng cho frontend và backend. Mỗi bên phải còn ít nhất một pod khả dụng khi Kubernetes xét yêu cầu di dời. Sau đó mình chạy kubectl drain trên worker thứ nhất và đợi các pod thay thế sẵn sàng.
