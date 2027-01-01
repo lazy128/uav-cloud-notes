@@ -1,8 +1,8 @@
 # Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate
 
-[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [CD trên Kubernetes 3 node](https://lazy128.github.io/uav-cloud-notes/#cd-k8s) · [Triển khai AWS v1](https://lazy128.github.io/uav-cloud-notes/#aws-console) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
+[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Lab vận hành · 6 ảnh kiểm thử](https://lazy128.github.io/uav-cloud-notes/#ops-lab) · [CD trên Kubernetes 3 node](https://lazy128.github.io/uav-cloud-notes/#cd-k8s) · [Triển khai AWS v1](https://lazy128.github.io/uav-cloud-notes/#aws-console) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
 
-[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 28/12/2026 · Cloud Computing / MQTT / Kubernetes
+[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 01/01/2027 · Cloud Computing / MQTT / Kubernetes
 
 Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.
 
@@ -223,7 +223,7 @@ Mặc định dashboard hỏi vị trí mỗi 3 giây. Một tab mở liên tụ
 
 ### Làm sao biết một bản cập nhật bị lỗi?
 
-Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml) để chạy test, build image và kiểm tra Terraform. Riêng workflow phát hành lên AWS ECS vẫn chạy thủ công và dùng OIDC lấy quyền tạm thời. Mình đã chạy CD trên cụm kind, chưa chạy workflow ECS này. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về revision trước, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.
+Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml) để chạy test, build image và kiểm tra Terraform. Workflow phát hành lên AWS ECS dùng OIDC để lấy quyền tạm thời. Có thể chạy thủ công hoặc bật UAV_AUTO_DEPLOY sau khi cấu hình và kiểm thử trên AWS. Mình đã chạy CD trên kind, còn luồng phát hành ECS v2 mới được kiểm tra bằng dịch vụ giả lập. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về revision trước, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.
 
 [Dashboard CloudWatch](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/observability.tf) gom tám cảnh báo. Chẳng hạn, nếu API bắt đầu trả nhiều lỗi 5xx, mình sẽ xem target nào không qua được health check, đối chiếu với lần phát hành gần nhất rồi xem log của task đó. SNS nhận thông báo khi cảnh báo bật và khi chỉ số trở lại bình thường.
 
@@ -388,3 +388,67 @@ Quay lại hai con số 485 và 487. Thứ mình thấy rõ nhất sau khi ghép
 ---
 
 *Nhóm đo trên K3s và AWS ngày 17/12/2026. Sau khi dọn môi trường, lúc 00 giờ 17 ngày 18/12, nhóm kiểm tra lại Terraform và các nhóm tài nguyên AWS trong đợt thử. Không còn tài nguyên thử nghiệm nào trong danh sách kiểm tra. Ảnh dashboard, Prometheus và Grafana minh họa các lần chạy riêng.*
+
+## V2 · Kiểm thử vận hành UAV
+
+Ngày 01/01/2027, mình thử lại một tình huống trên cùng dự án Cloud Computing. Nếu bản đồ vẫn trả HTTP 200 nhưng vị trí UAV đã cũ, làm sao phát hiện? Mình đo cả thời gian phản hồi lẫn tuổi dữ liệu, sau đó thử đường gửi cảnh báo, khôi phục dữ liệu và quay lại phiên bản cũ.
+
+Các phép đo dưới đây chạy trên Docker và kind ở máy cá nhân. Mình chụp trực tiếp Alertmanager và truy vấn Loki khi lab hoạt động. Các ảnh terminal còn lại hiển thị lệnh đọc lại log đã lưu và kết quả chạy lại test phát hành. [Cách chạy từng bài](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/README.md) · [Toàn bộ kết quả](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/README.md)
+
+### 01 · API trả lời nhanh, dữ liệu có còn mới?
+
+Trong 60 giây, k6 bắt đầu 5 vòng mỗi giây. Mỗi vòng đọc danh sách UAV và lịch sử của UAV-01. Mình kiểm tra có ít nhất 5 UAV và thời gian của từng mẫu lệch dưới 10 giây so với đồng hồ máy đo.
+
+**602 yêu cầu HTTP, 0 lỗi, p95 đạt 33,74 ms.** Cả 301 lần đọc danh sách đều đạt điều kiện về độ mới. P95 ở đây đo thời gian đọc HTTP. Phép đo ghi theo lô ở phần trên đo công đoạn khác. Một phút đủ để kiểm tra nhanh sau khi sửa code, còn mục tiêu 99% lượt đọc có dữ liệu mới trong 30 ngày cần theo dõi dài hơn.
+
+![k6 ghi nhận 602 yêu cầu và không bỏ vòng kiểm thử nào](images/ops-k6.png)
+
+Đối chiếu với [log k6](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/k6.txt) và [kết quả kiểm tra API](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/smoke.txt).
+
+### 02 · Theo dõi từ lúc phát cảnh báo đến khi hết lỗi
+
+Mình chủ động bật tín hiệu thử UavDeliveryDrill để Prometheus gửi cảnh báo sang Alertmanager. Trên giao diện, mình kiểm tra đúng tên cảnh báo và đúng nơi nhận local-inbox. Khi tắt tín hiệu, webhook phải nhận thêm trạng thái resolved. Bài này kiểm tra đường gửi nội bộ. Việc gửi qua SNS trên AWS vẫn cần kiểm chứng riêng.
+
+![Alertmanager đang chuyển một cảnh báo UavDeliveryDrill đến local-inbox](images/ops-alertmanager.png)
+
+Đối chiếu với [nhật ký webhook của lần đo ban đầu](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/alerts.json).
+
+Mình chuyển log từ ba dịch vụ Compose sang Loki. Mã 204 cho biết Loki đã nhận dữ liệu. Truy vấn lại nhãn service trả về backend, frontend và simulator. Khi bản đồ đứng hình, mình có thể lọc theo từng dịch vụ để xem simulator còn phát dữ liệu hay API đang lỗi. Hai dòng firing và resolved ở cuối ảnh lấy từ webhook của lần chạy lại.
+
+![Loki trả về ba dịch vụ và webhook ghi nhận lúc bật, tắt cảnh báo](images/ops-loki.png)
+
+Đối chiếu với [kết quả truy vấn Loki](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/loki.json).
+
+### 03 · Mất broker hoặc database thì còn ghi được không?
+
+Mình tạo bản sao bằng pg_dump ở định dạng custom, kiểm tra SHA-256 rồi phục hồi vào một container TimescaleDB riêng. Truy vấn sau phục hồi trả về **27.564 dòng của 5 UAV**. Database gốc vẫn nhận dữ liệu trong lúc thử nên số dòng ở đó có thể lớn hơn.
+
+Trong một lab riêng, mình dừng PostgreSQL primary sau khi ghi bản ghi 42, đưa standby lên làm primary rồi ghi được bản ghi 43. Với hai node EMQX, mình kiểm tra QoS 1 qua hai broker, dừng broker thứ nhất rồi mở kết nối mới qua cùng địa chỉ HAProxy. Kết nối mới vẫn nhận được tin. Mình chưa đo mất dữ liệu hay khả năng tự nối lại của phiên MQTT cũ. Bước chuyển primary thực hiện thủ công.
+
+![PostgreSQL nhận lệnh ghi sau khi chuyển primary và EMQX nhận tin sau khi dừng broker đầu tiên](images/ops-ha.png)
+
+Đối chiếu với [log chuyển đổi](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/ha.txt) và [log khôi phục](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/restore.txt).
+
+### 04 · Rollback xong, dữ liệu có đi hết luồng?
+
+Trên cụm kind gồm một control plane và hai worker, mình giảm số replica của mỗi Deployment từ 2 xuống 1 rồi dùng Helm rollback về revision 1. Trong lịch sử, **revision 3** là lần áp dụng lại cấu hình cũ.
+
+Trước và sau rollback, mình phát bản tin MQTT có mã riêng, đọc lại qua Redis → FastAPI → Nginx, ghi và liệt kê flight log ở MinIO, rồi kiểm tra lệnh thiếu token trả HTTP 401. Client MQTT ngắn hạn có in cảnh báo MQTT_CS_DISCONNECTED. Mình đối chiếu hai mã bản tin qua API để xác nhận dữ liệu đã đến.
+
+![Ba node Ready, lịch sử Helm và kết quả kiểm tra sau rollback](images/ops-helm.png)
+
+Đối chiếu với [log đầy đủ trước và sau rollback](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/helm.txt).
+
+### 05 · Phân quyền và phát hành
+
+Khi bật REQUIRE_OPERATOR, pilot được gửi lệnh bay, archivist được lưu nhật ký và operator có cả hai quyền. Thiếu token hợp lệ trả 401, dùng token đúng nhưng sai quyền trả 403. Dữ liệu mô phỏng vẫn cho phép đọc công khai. Token dùng theo vai trò nên chưa thể thu hồi quyền riêng từng người.
+
+[GitHub Actions trên b61e19c](https://github.com/lazy128/uav-cloud-monitoring/actions/runs/53166290230) có 6 job thành công, gồm triển khai và kiểm tra trên kind. Job release lên ECS được bỏ qua. Ở máy cá nhân, 30 test Python đạt với 1 cảnh báo, 3 test phát hành dùng dịch vụ giả lập và 3 test Terraform dùng mock provider đều đạt.
+
+![Kết quả pytest, kiểm thử logic phát hành và Terraform mock](images/ops-checks.png)
+
+Đối chiếu với [log kiểm thử](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/checks.txt).
+
+**Phần còn chờ trên AWS** gồm dựng và kiểm tra toàn tuyến v2, sau đó chạy phát hành GitHub Actions → ECS bằng OIDC. Khi kiểm tra mình cần đối chiếu revision thực tế của từng dịch vụ với bản vừa phát hành. Một dịch vụ đã tự rollback vẫn có thể báo ổn định.
+
+Với giả định chạy 730 giờ ở Sydney, [mô hình chi phí](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/cost.py) cho [tổng một phần](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/cost.txt) là 173,43 USD với RDS Single-AZ và 195,17 USD với RDS Multi-AZ. Ước tính còn thiếu lưu lượng, ALB LCU, EBS, CloudFront, WAF, log và một số dịch vụ khác.

@@ -32,6 +32,7 @@
         <a href="#thu-tai">10:load</a>
         <a href="#su-co">11:failover</a>
         <a href="#kiem-thu">12:tests</a>
+        <a href="#ops-lab">13:ops</a>
         <span class="spacer"></span>
         <a class="ext" href="https://lazy128.github.io/tmc-architecture-notes/">tmc-notes ↗</a>
       </nav>
@@ -63,22 +64,22 @@
       </section>
     </div>
 
-    <div class="v2-jump"><a href="#aws-console">Triển khai AWS v1</a> <a href="#cd-k8s">↳ CD · Kubernetes 3 node</a> <a href="#aws-v2">↳ AWS v2 · Kiến trúc và quyền điều khiển</a> <a href="#lab-v2">10 ảnh Console v2</a> <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">CI/CD ↗</a></div>
+    <div class="v2-jump"><a href="#ops-lab">Lab vận hành · 6 ảnh kiểm thử</a> <a href="#aws-console">Triển khai AWS v1</a> <a href="#cd-k8s">↳ CD · Kubernetes 3 node</a> <a href="#aws-v2">↳ AWS v2 · Kiến trúc và quyền điều khiển</a> <a href="#lab-v2">10 ảnh Console v2</a> <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">CI/CD ↗</a></div>
     <article><h1>Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate</h1>
-<p class="meta"><a href="https://github.com/lazy128">lazy128</a> · 24/12/2026 · Cập nhật 28/12/2026 · Cloud Computing / MQTT / Kubernetes</p><div class="toc"><a href="https://github.com/lazy128/uav-cloud-monitoring"><strong>Mã nguồn trên GitHub ↗</strong></a><a href="#dieu-khien">Điều khiển UAV</a><a href="#mqtt">MQTT</a><a href="#nhat-ky">Nhật ký</a><a href="#k3s">K3s</a><a href="#iaas-vm">Log VM</a><a href="#cd-k8s"><strong>CD trên 3 node</strong></a><a href="#aws-v2"><strong>Kiến trúc AWS v2</strong></a><a href="#lab-v2">10 ảnh Console v2</a><a href="#aws-console">Triển khai AWS v1</a><a href="#thu-tai">Thử tải</a><a href="#su-co">Sự cố</a><a href="#kiem-thu">Kiểm thử</a></div>
+<p class="meta"><a href="https://github.com/lazy128">lazy128</a> · 24/12/2026 · Cập nhật 01/01/2027 · Cloud Computing / MQTT / Kubernetes</p><div class="toc"><a href="https://github.com/lazy128/uav-cloud-monitoring"><strong>Mã nguồn trên GitHub ↗</strong></a><a href="#dieu-khien">Điều khiển UAV</a><a href="#mqtt">MQTT</a><a href="#nhat-ky">Nhật ký</a><a href="#k3s">K3s</a><a href="#iaas-vm">Log VM</a><a href="#cd-k8s"><strong>CD trên 3 node</strong></a><a href="#aws-v2"><strong>Kiến trúc AWS v2</strong></a><a href="#lab-v2">10 ảnh Console v2</a><a href="#aws-console">Triển khai AWS v1</a><a href="#thu-tai">Thử tải</a><a href="#su-co">Sự cố</a><a href="#kiem-thu">Kiểm thử</a><a href="#ops-lab"><strong>Lab vận hành v2</strong></a></div>
 <p>Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.</p>
 <p>Vậy thêm 2 worker để làm gì?</p>
 <p>Để giải thích vụ này, mình quay lại cái màn hình tụi mình dùng để demo trước.</p>
-<a href="images/ui_operations_map.png"><img src="images/ui_operations_map.png" alt="Bản đồ hiển thị 50 UAV xếp thành vòng tròn quanh khu vực Phú Thọ"></a>
+<a href="images/ui_operations_map.png"><img src="images/ui_operations_map.png" alt="Bản đồ hiển thị 50 UAV xếp thành vòng tròn quanh khu vực Phú Thọ" width="2880" height="1800" style="width:min(100%,2880px);height:auto"></a>
 <p><small>50 chiếc đang bay theo đội hình tròn. Chọn STRESS-001 ở bên phải là xem được cả pin, độ cao và lệnh gần nhất mà nó đã xử lý.</small></p>
 <h2 id="ban-do">Một vòng tròn trên bản đồ</h2>
 <p>Đây là 50 UAV mô phỏng. Tụi mình viết simulator bằng Python để mỗi chiếc tự gửi tọa độ, vận tốc, độ cao, pin… về hệ thống qua MQTT. Nhờ vậy lúc cần test tải, mình chỉ việc đổi hai biến môi trường. Còn kiếm đâu ra 50 chiếc drone để bay thử thì mình chịu :))</p>
 <p>Ở chế độ bình thường, 5 chiếc gửi mỗi giây một lần. Đến lúc test, tụi mình tăng lên 50 chiếc và rút khoảng cách giữa hai lần gửi xuống còn 0,1 giây. Số chấm trên bản đồ tăng 10 lần, còn lượng dữ liệu dự kiến đổ về backend tăng <strong>100 lần</strong>.</p>
 <p>Có hai việc mình muốn làm với cùng một bản tin. Mở bản đồ lên thì cần biết chiếc UAV đang ở đâu. Nhưng nếu nó vừa bay ra khỏi vùng cho phép rồi quay vào, nhìn mỗi vị trí hiện tại coi như chẳng thấy chuyện gì xảy ra. Lúc đó phải tua lại đường bay.</p>
-<a href="images/ui_replay.png"><img src="images/ui_replay.png" alt="Giao diện xem lại hành trình của STRESS-001 với thanh tua và thông số tại từng mốc"></a>
+<a href="images/ui_replay.png"><img src="images/ui_replay.png" alt="Giao diện xem lại hành trình của STRESS-001 với thanh tua và thông số tại từng mốc" width="2880" height="1800" style="width:min(100%,2880px);height:auto"></a>
 <p><small>Kéo thanh thời gian về đầu chuyến bay, pin của STRESS-001 lúc này còn 90,5%. Có thể chọn đọc từ TimescaleDB hoặc bản đã lưu trên MinIO.</small></p>
 <h2 id="dieu-khien">Bấm đồng bộ đội hình thì chuyện gì xảy ra?</h2>
-<a href="images/ui_swarm_control.png"><img src="images/ui_swarm_control.png" alt="Bảng điều khiển bầy đàn với lựa chọn đội hình tròn, độ cao và nút đồng bộ"></a>
+<a href="images/ui_swarm_control.png"><img src="images/ui_swarm_control.png" alt="Bảng điều khiển bầy đàn với lựa chọn đội hình tròn, độ cao và nút đồng bộ" width="2880" height="1800" style="width:min(100%,2880px);height:auto"></a>
 <p><small>Trong tab Bầy đàn, nhóm chọn CIRCLE và độ cao 60 m. Bên dưới bản đồ là trạng thái của từng chiếc.</small></p>
 <p>Tụi mình sắp ID theo thứ tự rồi chia đều một vòng tròn cho cả đàn. Với 50 chiếc, hai vị trí liên tiếp cách nhau <strong>7,2 độ</strong>. Chọn đội hình chữ V thì chiếc đầu đứng ở đỉnh, các chiếc còn lại được xếp xen kẽ sang hai cánh. Lúc gọi cả đàn về bằng <code>SWARM_RTH</code>, mỗi chiếc được giao một độ cao đích cách chiếc trước 10 m.</p>
 <p>Cũng có thể chọn riêng một chiếc để giữ vị trí, quay về hoặc hạ cánh. Mình thích nhìn cột ACK khi demo vì nó cho biết lệnh đã đi tới đâu. <code>SENT</code> là đã gửi, <code>ACCEPTED</code> là phía mô phỏng đã nhận và chấp nhận lệnh, còn <code>COMPLETED</code> mới là thực hiện xong. Lệnh cũng có thể bị từ chối.</p>
@@ -100,7 +101,7 @@ Dashboard ── HTTP ──▶ FastAPI ──▶ Redis / TimescaleDB / MinIO</p
 <p>Dấu <code>+</code> khớp với ID của từng chiếc. Phần thú vị nằm ở <code>$share/workers</code>. Nếu cả 4 worker cùng subscribe theo kiểu thông thường vào <code>uav/+/telemetry</code>, một bản tin có thể được chuyển đến cả 4. Trong khi đó, tụi mình chỉ cần một worker nhận việc ghi điểm bay ấy.</p>
 <p>Với shared subscription, EMQX chọn một thành viên trong nhóm để chuyển bản tin. Đến lúc đo trên AWS, từng worker nhận khoảng 121–122 bản tin/giây. Cộng cả 4 lại thì ra đúng con số gần 487 ở đầu bài.</p>
 <h2 id="nhat-ky">Từ đường bay đến file nhật ký</h2>
-<a href="images/ui_logs.png"><img src="images/ui_logs.png" alt="Danh sách nhật ký chuyến bay trong MinIO cùng các nút xem, tải JSON và CSV"></a>
+<a href="images/ui_logs.png"><img src="images/ui_logs.png" alt="Danh sách nhật ký chuyến bay trong MinIO cùng các nút xem, tải JSON và CSV" width="2880" height="1800" style="width:min(100%,2880px);height:auto"></a>
 <p><small>Trong tab Nhật ký chuyến bay, mình có thể mở lại một file hoặc tải về dạng JSON hay CSV.</small></p>
 <p>Để vẽ đường bay, API cho phép chọn khoảng thời gian và giới hạn số điểm trả về. Khi lấy mẫu thưa hơn, hàm xử lý trong bộ nhớ giữ điểm đầu và điểm cuối nếu còn ít nhất hai vị trí để vẽ. Còn nút lưu nhật ký gọi <code>POST /api/logs/archive/{uav_id}</code> để lấy hành trình đầy đủ. File lưu cả ID, thời điểm xuất, nguồn dữ liệu, số điểm và danh sách tọa độ.</p>
 <h2 id="k3s">Chạy thử trên laptop</h2>
@@ -115,9 +116,9 @@ docker compose up -d --build</pre>
 
 kubectl -n uav-system get hpa -w</pre>
 <p>Sau khoảng <strong>55 giây</strong>, cả 5 pod worker đã Ready. Phía API vẫn chỉ có 2 pod. Cũng hợp lý, vì lúc này mình vừa tăng số UAV gửi dữ liệu chứ có mở thêm cái dashboard nào đâu.</p>
-<a href="images/prometheus_targets.png"><img src="images/prometheus_targets.png" alt="Prometheus hiển thị 2 API và 5 worker ở trạng thái UP"></a>
+<a href="images/prometheus_targets.png"><img src="images/prometheus_targets.png" alt="Prometheus hiển thị 2 API và 5 worker ở trạng thái UP" width="2880" height="1800" style="width:min(100%,2880px);height:auto"></a>
 <p><small>Trong trang Targets của Prometheus, nhóm backend-api có 2/2 và backend-worker có 5/5 endpoint trả lời. Đây là chỗ tụi mình kiểm tra trước khi đọc các biểu đồ.</small></p>
-<a href="images/grafana_overview.png"><img src="images/grafana_overview.png" alt="Grafana hiển thị 5 worker, 2 API và đồ thị số bản tin MQTT mỗi giây"></a>
+<a href="images/grafana_overview.png"><img src="images/grafana_overview.png" alt="Grafana hiển thị 5 worker, 2 API và đồ thị số bản tin MQTT mỗi giây" width="2880" height="1800" style="width:min(100%,2880px);height:auto"></a>
 <p><small>Dashboard Grafana của dự án. Mình hay nhìn hai ô cạnh nhau ở hàng giữa để xem tốc độ nhận bản tin và thời gian ghi một lô xuống database.</small></p>
 <p>Hạ tải về 5 chiếc thì mất khoảng 109 giây để số worker trở về 2. Thành ra nếu vừa đổi cấu hình xong đã chạy lượt tiếp theo, rất có thể mình đang đo 5 chiếc UAV với cả 5 worker của lượt trước. Ở lần đo lại, tụi mình đợi số pod về 2 rồi chờ thêm 30 giây mới bắt đầu lấy mẫu.</p>
 <h3 id="iaas-vm">Năm worker có phải là năm máy ảo?</h3>
@@ -132,7 +133,7 @@ k3d.cluster.network=k3d-uav-exp</pre>
 <h2 id="cd-k8s">V2 · CD trên Kubernetes và bài thử rút một worker</h2>
 <p>Mình chọn một trong hai worker node để bảo trì. Trước khi rút node này, mình kiểm tra cả hai dịch vụ đã có bản sao trên worker còn lại.</p>
 <p>Ngày 28/12/2026, mình đẩy commit <strong>855c97b</strong> lên main. Sau khi năm job kiểm tra chạy xong, <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/runs/52147970610">GitHub Actions</a> tự dựng một cụm kind gồm một control plane và hai worker. Pipeline build image FastAPI và Nginx, gắn mã commit lên cả hai rồi nạp vào từng worker. Mình không cần bấm deploy.</p>
-<a href="images/cd-workflow.png"><img loading="lazy" src="images/cd-workflow.png" width="823" height="606" alt="Sáu job của GitHub Actions trên main, gồm năm job kiểm tra và một job deploy"></a>
+<a href="images/cd-workflow.png"><img loading="lazy" src="images/cd-workflow.png" width="823" height="606" alt="Sáu job của GitHub Actions trên main, gồm năm job kiểm tra và một job deploy" style="width:min(100%,823px);height:auto"></a>
 <p><small>Lượt chạy số 7 mất 3 phút 24 giây. Riêng bước triển khai và kiểm tra trên Kubernetes mất 2 phút 26 giây.</small></p>
 <p>Mình dùng <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/nodes.log">ba node Kubernetes v1.34.0</a> chạy trong Docker trên cùng một máy của GitHub. Mỗi worker ban đầu chạy một pod backend và một pod frontend. Ở lab này, mỗi backend vừa nhận MQTT vừa phục vụ API. Redis, Mosquitto và MinIO cùng nằm trong một pod trên worker thứ hai.</p>
 <a href="images/kind-k8s.png"><img loading="lazy" src="images/kind-k8s.png" width="2952" height="2048" style="width:100%;height:auto" alt="Sơ đồ cụm Kubernetes 3 node trên kind gồm control-plane, worker, worker2, hai Deployment frontend và backend, pod dependencies, luồng drain và rollback"></a>
@@ -144,12 +145,12 @@ k3d.cluster.network=k3d-uav-exp</pre>
 <p>Mỗi lần kiểm tra, script gửi một mã UAV mới qua MQTT. Mình chỉ tính là đạt khi gọi /api/uavs qua Nginx và đọc lại đúng mã, đúng độ cao 55 m. <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/drain.log">Log drain</a> cho thấy việc đọc thành công sau khi chuyển pod và sau khi cân bằng lại. Mình không gửi yêu cầu liên tục trong lúc chuyển nên chưa thể kết luận có gián đoạn hay không.</p>
 <h3 id="rollback">Đẩy thử một bản có readiness probe sai</h3>
 <p>Mình cố tình đổi đường dẫn kiểm tra của backend từ /health/ready thành /invalid-readiness-drill. Pod mới không qua được kiểm tra. Sau 25 giây, script triển khai gọi rollout undo. Kubernetes dùng lại cấu hình revision 1 và ghi nhận lần khôi phục là <strong>revision 3</strong>.</p>
-<a href="images/cd-steps.png"><img loading="lazy" src="images/cd-steps.png" width="807" height="658" alt="Các bước thực thi job Deploy UAV to Kubernetes, gồm drain, rollback và xóa cụm"></a>
+<a href="images/cd-steps.png"><img loading="lazy" src="images/cd-steps.png" width="807" height="658" alt="Các bước thực thi job Deploy UAV to Kubernetes, gồm drain, rollback và xóa cụm" style="width:min(100%,807px);height:auto"></a>
 <p><small>Bước kiểm tra rollback chỉ đạt khi image, đường dẫn readiness và số revision đều đúng, rồi ứng dụng xử lý được bản tin mới.</small></p>
 <p>Sau khi khôi phục, <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/rollback.log">log rollback</a> ghi nhận mã <strong>CD-18a1886373</strong> qua HTTP 200. Script cũng ghi và tìm lại được nhật ký trong MinIO. Lệnh điều khiển thiếu token trả HTTP 401 như dự kiến.</p>
 <h3 id="dashboard">Mở lại bản đồ trên cụm local</h3>
 <p>Mình dựng cùng cấu hình trên Docker Desktop và chạy thêm <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/kind-cd/local-fleet.txt">pod giả lập</a> cho năm UAV. Trong ảnh, UAV-04 đã bay ra ngoài bán kính 1,2 km. Bốn chiếc còn lại vẫn ở trong vùng xanh.</p>
-<a href="images/cd-dashboard.png"><img loading="lazy" src="images/cd-dashboard.png" width="1012" height="1090" alt="Dashboard Kubernetes local với năm UAV, một cảnh báo UAV-04 lệch hành lang"></a>
+<a href="images/cd-dashboard.png"><img loading="lazy" src="images/cd-dashboard.png" width="1012" height="1090" alt="Dashboard Kubernetes local với năm UAV, một cảnh báo UAV-04 lệch hành lang" style="width:min(100%,1012px);height:auto"></a>
 <p><small>Ảnh chụp qua cổng 18501 trên máy mình. Pipeline trên GitHub dùng từng bản tin thử riêng để kiểm tra đường đi của dữ liệu.</small></p>
 <p>Cả hai cụm đã được gỡ sau khi thử. Bài này kiểm tra bảo trì worker chạy ứng dụng. Mình chưa thử mất cả máy chủ hay mất worker chứa dữ liệu. <a href="https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/kind">Cách dựng lại</a> · <a href="https://github.com/lazy128/uav-cloud-monitoring/tree/main/experiments/kind-cd">Bốn file log từ GitHub Actions</a> · <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/.github/workflows/checks.yml">Workflow</a>.</p>
 <h2 id="aws-v2">Kiến trúc AWS v2 · Ai được phép gửi lệnh cho UAV?</h2>
@@ -181,7 +182,7 @@ k3d.cluster.network=k3d-uav-exp</pre>
 </section>
 <p>Đó là lý do mình để <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/modules/waf/main.tf">AWS WAF</a> ở chế độ <strong>Count</strong> trước. Mình đặt ngưỡng theo IP cho <code>/api/*</code>, kèm ba nhóm rule của AWS. Trước khi bật chặn cần xem log để biết bao nhiêu yêu cầu hợp lệ sẽ bị ảnh hưởng. Phép tính 30 tab là ví dụ ước lượng.</p>
 <h3>Làm sao biết một bản cập nhật bị lỗi?</h3>
-<p>Mình thêm <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">GitHub Actions</a> để chạy test, build image và kiểm tra Terraform. Riêng workflow phát hành lên AWS ECS vẫn chạy thủ công và dùng OIDC lấy quyền tạm thời. Mình đã chạy CD trên cụm kind, chưa chạy workflow ECS này. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về revision trước, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.</p>
+<p>Mình thêm <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">GitHub Actions</a> để chạy test, build image và kiểm tra Terraform. Workflow phát hành lên AWS ECS dùng OIDC để lấy quyền tạm thời. Có thể chạy thủ công hoặc bật UAV_AUTO_DEPLOY sau khi cấu hình và kiểm thử trên AWS. Mình đã chạy CD trên kind, còn luồng phát hành ECS v2 mới được kiểm tra bằng dịch vụ giả lập. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về revision trước, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.</p>
 <p><a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/observability.tf">Dashboard CloudWatch</a> gom tám cảnh báo. Chẳng hạn, nếu API bắt đầu trả nhiều lỗi 5xx, mình sẽ xem target nào không qua được health check, đối chiếu với lần phát hành gần nhất rồi xem log của task đó. SNS nhận thông báo khi cảnh báo bật và khi chỉ số trở lại bình thường.</p>
 <h3>Phần nào đã kiểm tra?</h3>
 <p>Mình chạy 25 test backend, 9 test frontend, kiểm tra TypeScript và build giao diện. Terraform đã qua validate và hai bài test mô phỏng, một cho mạng, một cho toàn bộ cấu hình. <a href="https://github.com/lazy128/uav-cloud-monitoring/tree/main/infra/v2#readme">Hướng dẫn triển khai</a> ghi các bước để kiểm tra tiếp trên AWS.</p>
@@ -191,28 +192,28 @@ k3d.cluster.network=k3d-uav-exp</pre>
 <p>Ngày 27/12/2026, mình dựng riêng một phần hạ tầng v2 ở Sydney để thử. Mình đặt một file index.html vào bucket S3 riêng tư, cho CloudFront ký yêu cầu bằng Origin Access Control (OAC), rồi mở cùng file đó theo hai đường.</p>
 <div class="scroll"><table><tr><th>Giờ UTC</th><th>Đường truy cập</th><th>HTTP</th><th>Kết quả</th></tr><tr><td>13:13:23</td><td>CloudFront · lần 1</td><td>200</td><td>Đúng nội dung · Miss</td></tr><tr><td>13:13:24</td><td>CloudFront · lần 2</td><td>200</td><td>Đúng nội dung · Hit</td></tr><tr><td>13:13:24</td><td>S3 · không ký</td><td>403</td><td>Từ chối truy cập</td></tr></table></div>
 <p>Lượt đầu CloudFront lấy file từ S3. Một giây sau, mình nhận lại đúng nội dung từ cache. Khi bỏ qua CloudFront và gọi trực tiếp URL của file bằng một yêu cầu không ký, mình nhận 403. Đây là kết quả cho file thử này. Mình chưa đo độ trễ của API.</p>
-<a href="images/v2-cloudfront.png"><img loading="lazy" src="images/v2-cloudfront.png" width="855" height="203" alt="Distribution CloudFront của lab ở trạng thái Enabled"></a>
+<a href="images/v2-cloudfront.png"><img loading="lazy" src="images/v2-cloudfront.png" width="855" height="203" alt="Distribution CloudFront của lab ở trạng thái Enabled" style="width:min(100%,855px);height:auto"></a>
 <p><small>CloudFront chỉ dùng một origin S3 trong lần thử này. Bucket policy cấp quyền đọc cho đúng distribution.</small></p>
-<a href="images/v2-waf.png"><img loading="lazy" src="images/v2-waf.png" width="1522" height="324" alt="Bốn rule WAF gồm ApiPerIp và ba nhóm rule AWS quản lý"></a>
+<a href="images/v2-waf.png"><img loading="lazy" src="images/v2-waf.png" width="1522" height="324" alt="Bốn rule WAF gồm ApiPerIp và ba nhóm rule AWS quản lý" style="width:min(100%,1522px);height:auto"></a>
 <p><small>Web ACL gắn với CloudFront. Cả bốn mục đều ở chế độ Count. Hai lượt tải file tĩnh không đi qua đường dẫn /api/* nên chưa thử được ngưỡng theo IP.</small></p>
 <h3>Từ ALB vào API, cổng nào mở?</h3>
 <p>Mình tạo ALB và target group để kiểm tra cách đặt subnet và gắn security group. Lần này mình chưa có tên miền và chứng chỉ ACM cho origin, nên dừng trước bước tạo listener HTTPS. API, worker, broker và các kho dữ liệu chưa chạy trong lab này.</p>
-<a href="images/v2-vpc1.png"><img loading="lazy" src="images/v2-vpc1.png" width="1244" height="362" alt="VPC Resource Map với sáu subnet trên ap-southeast-2a và ap-southeast-2b"></a>
+<a href="images/v2-vpc1.png"><img loading="lazy" src="images/v2-vpc1.png" width="1244" height="362" alt="VPC Resource Map với sáu subnet trên ap-southeast-2a và ap-southeast-2b" style="width:min(100%,1244px);height:auto"></a>
 <p><small>Mỗi AZ có một subnet public, một subnet ứng dụng và một subnet dữ liệu. Console hiện bốn bảng định tuyến vì còn có bảng mặc định của VPC.</small></p>
-<a href="images/v2-nat.png"><img loading="lazy" src="images/v2-nat.png" width="828" height="115" alt="NAT gateway ở trạng thái Available"></a>
+<a href="images/v2-nat.png"><img loading="lazy" src="images/v2-nat.png" width="828" height="115" alt="NAT gateway ở trạng thái Available" style="width:min(100%,828px);height:auto"></a>
 <p><small>Hai subnet ứng dụng dùng chung một NAT gateway. Đường đến S3 có gateway endpoint riêng. Nếu AZ chứa NAT gặp sự cố, cả hai subnet ứng dụng có thể mất đường ra Internet.</small></p>
-<a href="images/v2-alb.png"><img loading="lazy" src="images/v2-alb.png" width="981" height="191" alt="Application Load Balancer ở trạng thái Active trên hai AZ"></a>
+<a href="images/v2-alb.png"><img loading="lazy" src="images/v2-alb.png" width="981" height="191" alt="Application Load Balancer ở trạng thái Active trên hai AZ" style="width:min(100%,981px);height:auto"></a>
 <p><small>ALB đã Active ở hai AZ. Target group vẫn trống, nên trạng thái này chưa cho biết API có phục vụ được yêu cầu hay không.</small></p>
-<a href="images/v2-inbound.png"><img loading="lazy" src="images/v2-inbound.png" width="1238" height="145" alt="Security group API chỉ có một rule inbound TCP 8000"></a>
+<a href="images/v2-inbound.png"><img loading="lazy" src="images/v2-inbound.png" width="1238" height="145" alt="Security group API chỉ có một rule inbound TCP 8000" style="width:min(100%,1238px);height:auto"></a>
 <p><small>Inbound của API chỉ nhận TCP 8000 từ security group của ALB. Không có rule mở cổng 8000 cho mọi địa chỉ IP.</small></p>
-<a href="images/v2-outbound.png"><img loading="lazy" src="images/v2-outbound.png" width="1238" height="203" alt="Bốn rule outbound của API cho Redis, HTTPS, MQTT và PostgreSQL"></a>
+<a href="images/v2-outbound.png"><img loading="lazy" src="images/v2-outbound.png" width="1238" height="203" alt="Bốn rule outbound của API cho Redis, HTTPS, MQTT và PostgreSQL" style="width:min(100%,1238px);height:auto"></a>
 <p><small>Outbound của API cho phép đến Redis qua 6379, EMQX qua 1883 và PostgreSQL qua 5432 theo từng security group đích. Riêng HTTPS 443 vẫn cho phép đến mọi địa chỉ IPv4.</small></p>
 <h3>Nếu chưa chạy ứng dụng thì CloudWatch hiện gì?</h3>
-<a href="images/v2-alarms.png"><img loading="lazy" src="images/v2-alarms.png" width="1251" height="434" alt="Tám cảnh báo CloudWatch ở trạng thái Insufficient data"></a>
+<a href="images/v2-alarms.png"><img loading="lazy" src="images/v2-alarms.png" width="1251" height="434" alt="Tám cảnh báo CloudWatch ở trạng thái Insufficient data" style="width:min(100%,1251px);height:auto"></a>
 <p><small>Lúc chụp, cả tám alarm đều hiện Insufficient data. Mình đã tạo dashboard và đặt ngưỡng, nhưng chưa có tải để kiểm tra lúc alarm bật và lúc phục hồi.</small></p>
-<a href="images/v2-sns.png"><img loading="lazy" src="images/v2-sns.png" width="623" height="147" alt="Topic SNS tiêu chuẩn của lab"></a>
+<a href="images/v2-sns.png"><img loading="lazy" src="images/v2-sns.png" width="623" height="147" alt="Topic SNS tiêu chuẩn của lab" style="width:min(100%,623px);height:auto"></a>
 <p><small>Các alarm trỏ đến topic SNS này. Mình chưa đăng ký email nhận cảnh báo nên chưa kiểm tra được khâu gửi đến hộp thư.</small></p>
-<a href="images/v2-secrets.png"><img loading="lazy" src="images/v2-secrets.png" width="1110" height="256" alt="Năm mục trong Secrets Manager, chỉ có metadata"></a>
+<a href="images/v2-secrets.png"><img loading="lazy" src="images/v2-secrets.png" width="1110" height="256" alt="Năm mục trong Secrets Manager, chỉ có metadata" style="width:min(100%,1110px);height:auto"></a>
 <p><small>Mình chỉ tạo tên cho năm mục trong Secrets Manager. Không có mật khẩu hoặc token thật trong lab.</small></p>
 <h3>Dọn lab sau khi chụp</h3>
 <p>Terraform mất 1 phút 26 giây để tạo NAT gateway, 2 phút 53 giây cho CloudFront và 2 phút 55 giây cho ALB. Các bước có chạy song song. Mình dùng các mốc này để ước lượng thời gian dựng lab.</p>
@@ -223,23 +224,23 @@ k3d.cluster.network=k3d-uav-exp</pre>
 <p>Trong đợt đo ở Sydney, nhóm gọi API qua mạng riêng trong VPC, không đi qua CloudFront hay ALB. Simulator và EMQX chạy cùng trên EC2. Khi thử dừng một worker trên Fargate, nhóm vẫn giữ máy EC2 này hoạt động.</p>
 <p>Terraform khai báo hai kho image trên ECR cho backend và simulator, cùng các nhóm log trong CloudWatch. Trong đợt đo, nhóm dùng Systems Manager để chạy lệnh trên EC2 và theo dõi CPU qua CloudWatch. Tách API và worker thành hai service trên ECS giúp tụi mình đặt chính sách tăng giảm số task riêng cho từng bên.</p>
 <h3>ECS và EC2</h3>
-<a href="images/aws_ecs_services.png"><img src="images/aws_ecs_services.png" alt="Hai service API và worker trên ECS đều Active, mỗi service có hai task đang chạy"></a>
+<a href="images/aws_ecs_services.png"><img src="images/aws_ecs_services.png" alt="Hai service API và worker trên ECS đều Active, mỗi service có hai task đang chạy" width="976" height="200" style="width:min(100%,976px);height:auto"></a>
 <p><small>Nhìn cột Deployments and tasks ở bên phải. Cả API lẫn worker đều đang ở mức 2/2. Đây là cấu hình trước khi worker tăng lên 4 task.</small></p>
 <p>Mỗi task Fargate được cấp 0,25 vCPU và 512 MiB RAM. Còn máy chạy EMQX và simulator là một EC2 loại <code>t3.small</code>. Lúc kiểm tra, máy ở trạng thái Running và qua cả ba bước kiểm tra của EC2.</p>
-<a href="images/aws_ec2_emqx.png"><img src="images/aws_ec2_emqx.png" alt="EC2 t3.small đang chạy và đạt 3 trên 3 kiểm tra trạng thái"></a>
+<a href="images/aws_ec2_emqx.png"><img src="images/aws_ec2_emqx.png" alt="EC2 t3.small đang chạy và đạt 3 trên 3 kiểm tra trạng thái" width="465" height="148" style="width:min(100%,465px);height:auto"></a>
 <p>Bên AWS, máy ảo mình theo dõi là EC2 chạy EMQX và simulator. <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-private-apply.log">Log Terraform lần đầu</a> ghi 19 giây để tạo máy. <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-private-v2-apply.log">Lần thứ hai</a> mất 16 giây. Mốc này chỉ tính tới lúc Terraform báo tạo xong EC2. Script còn đợi Systems Manager kết nối được và ECS ổn định mới bắt đầu đo.</p>
 <p>Trong <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/aws-lab/private-benchmark.patch">cấu hình riêng cho đợt đo</a>, nhóm bỏ liên kết từ API tới ALB và cho máy EC2 gọi cổng 8000 của API và worker qua mạng riêng. Khi kết thúc, <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/experiments/evidence/aws-destroy-v2-apply.log">log dọn tài nguyên</a> ghi nhận 42 tài nguyên được hủy, tính cả hai kho image ECR.</p>
 <h3>Redis, PostgreSQL và S3</h3>
 <p>Trên màn hình giám sát, bấm vào STRESS-001 là mình cần vị trí mới nhất. Bên AWS, dữ liệu đó nằm ở ElastiCache Redis 7.1.0. Tụi mình dùng loại <code>cache.t4g.micro</code>.</p>
-<a href="images/aws_elasticache.png"><img src="images/aws_elasticache.png" alt="ElastiCache Redis OSS 7.1.0 ở trạng thái Available"></a>
+<a href="images/aws_elasticache.png"><img src="images/aws_elasticache.png" alt="ElastiCache Redis OSS 7.1.0 ở trạng thái Available" width="963" height="126" style="width:min(100%,963px);height:auto"></a>
 <p>Cũng chiếc đó, nhưng khi kéo thanh thời gian về đầu chuyến bay, API đọc lịch sử từ PostgreSQL. Trên máy cá nhân, nhóm dùng TimescaleDB. Trên AWS, database chạy RDS PostgreSQL 16.13, loại <code>db.t4g.micro</code>.</p>
-<a href="images/aws_rds.png"><img src="images/aws_rds.png" alt="RDS PostgreSQL trên db.t4g.micro ở trạng thái Available"></a>
+<a href="images/aws_rds.png"><img src="images/aws_rds.png" alt="RDS PostgreSQL trên db.t4g.micro ở trạng thái Available" width="970" height="109" style="width:min(100%,970px);height:auto"></a>
 <p>Còn lúc bấm lưu nhật ký, backend lấy toàn bộ hành trình để tạo file JSON. Trong lượt thử trên AWS, xuất <strong>8.447 điểm</strong> của STRESS-001 lên S3 mất <strong>413,2 ms</strong>. Nhóm kiểm tra lại object và ghi nhận S3 đã mã hóa phía máy chủ bằng AES256.</p>
-<a href="images/s3_header.png"><img src="images/s3_header.png" alt="S3 Console hiển thị một bucket lưu nhật ký"></a>
-<a href="images/aws_s3.png"><img src="images/aws_s3.png" alt="Vùng Sydney và ngày tạo của bucket trên S3"></a>
+<a href="images/s3_header.png"><img src="images/s3_header.png" alt="S3 Console hiển thị một bucket lưu nhật ký" width="913" height="222" style="width:min(100%,913px);height:auto"></a>
+<a href="images/aws_s3.png"><img src="images/aws_s3.png" alt="Vùng Sydney và ngày tạo của bucket trên S3" width="562" height="93" style="width:min(100%,562px);height:auto"></a>
 <p><small>Hai phần của cùng màn hình S3. Bucket lưu nhật ký nằm ở Sydney, vùng ap-southeast-2.</small></p>
 <h3>CloudWatch ghi lại lúc tăng worker</h3>
-<a href="images/aws_cloudwatch_ecs.png"><img src="images/aws_cloudwatch_ecs.png" alt="CloudWatch CPUUtilization với đường xanh của worker và đường cam của API"></a>
+<a href="images/aws_cloudwatch_ecs.png"><img src="images/aws_cloudwatch_ecs.png" alt="CloudWatch CPUUtilization với đường xanh của worker và đường cam của API" width="931" height="571" style="width:min(100%,931px);height:auto"></a>
 <p><small>Đường xanh là CPU của worker, đường cam là API. Mỗi điểm trên biểu đồ là giá trị trung bình trong một phút.</small></p>
 <p>Khoảng 22 giờ 35, tụi mình bật tải cao. Đường xanh lên gần 54% rồi nằm ngang suốt mấy phút. Đối chiếu với lịch sử Auto Scaling, ECS tăng lên 3 worker vào khoảng 22 giờ 42 và lên 4 vào khoảng 22 giờ 44. Lúc đó đường xanh đã hạ về quanh 40%. API vẫn giữ 2 task.</p>
 <h2 id="thu-tai">Tăng gấp đôi worker thì được gì?</h2>
@@ -259,7 +260,40 @@ k3d.cluster.network=k3d-uav-exp</pre>
 <p>Trong mã nguồn còn có 21 bài test cho backend và simulator. Có cả những tình huống nhìn bản đồ khó nhận ra, như khi ACK cũ về sau ACK mới, hàng đợi ghi database bị đầy hay hai worker cùng giành quyền gửi lệnh tránh va chạm. Lần chạy lại trên máy bằng pytest, cả 21 bài đều đạt. Những bài có dùng dịch vụ giả lập chỉ kiểm tra logic của ứng dụng.</p>
 <p>Quay lại hai con số 485 và 487. Thứ mình thấy rõ nhất sau khi ghép biểu đồ CloudWatch với bảng đo là cùng một lượng dữ liệu đã được chia cho nhiều worker hơn. Đến lúc tụi mình dừng một task, ba task còn lại vẫn nhận bản tin. Còn việc có đủ từng điểm bay từ lúc phát đến lúc lưu hay không thì riêng các bộ đếm này chưa trả lời được.</p>
 <hr>
-<p><small>Nhóm đo trên K3s và AWS ngày 17/12/2026. Sau khi dọn môi trường, lúc 00 giờ 17 ngày 18/12, nhóm kiểm tra lại Terraform và các nhóm tài nguyên AWS trong đợt thử. Không còn tài nguyên thử nghiệm nào trong danh sách kiểm tra. Ảnh dashboard, Prometheus và Grafana minh họa các lần chạy riêng.</small></p></article>
+<p><small>Nhóm đo trên K3s và AWS ngày 17/12/2026. Sau khi dọn môi trường, lúc 00 giờ 17 ngày 18/12, nhóm kiểm tra lại Terraform và các nhóm tài nguyên AWS trong đợt thử. Không còn tài nguyên thử nghiệm nào trong danh sách kiểm tra. Ảnh dashboard, Prometheus và Grafana minh họa các lần chạy riêng.</small></p>
+<h2 id="ops-lab">V2 · Kiểm thử vận hành UAV</h2>
+<p>Ngày 01/01/2027, mình thử lại một tình huống trên cùng dự án Cloud Computing. Nếu bản đồ vẫn trả HTTP 200 nhưng vị trí UAV đã cũ, làm sao phát hiện? Mình đo cả thời gian phản hồi lẫn tuổi dữ liệu, sau đó thử đường gửi cảnh báo, khôi phục dữ liệu và quay lại phiên bản cũ.</p>
+<p>Các phép đo dưới đây chạy trên Docker và kind ở máy cá nhân. Mình chụp trực tiếp Alertmanager và truy vấn Loki khi lab hoạt động. Các ảnh terminal còn lại hiển thị lệnh đọc lại log đã lưu và kết quả chạy lại test phát hành. <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/README.md">Cách chạy từng bài</a> · <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/README.md">Toàn bộ kết quả</a></p>
+<h3>01 · API trả lời nhanh, dữ liệu có còn mới?</h3>
+<p>Trong 60 giây, k6 bắt đầu 5 vòng mỗi giây. Mỗi vòng đọc danh sách UAV và lịch sử của UAV-01. Mình kiểm tra có ít nhất 5 UAV và thời gian của từng mẫu lệch dưới 10 giây so với đồng hồ máy đo.</p>
+<p><strong>602 yêu cầu HTTP, 0 lỗi, p95 đạt 33,74 ms.</strong> Cả 301 lần đọc danh sách đều đạt điều kiện về độ mới. P95 ở đây đo thời gian đọc HTTP. Phép đo ghi theo lô ở phần trên đo công đoạn khác. Một phút đủ để kiểm tra nhanh sau khi sửa code, còn mục tiêu 99% lượt đọc có dữ liệu mới trong 30 ngày cần theo dõi dài hơn.</p>
+<a href="images/ops-k6.png"><img loading="lazy" src="images/ops-k6.png" width="1970" height="1061" style="width:100%;height:auto" alt="k6 ghi nhận 602 yêu cầu và không bỏ vòng kiểm thử nào"></a>
+<p><small>Đối chiếu với <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/k6.txt">log k6</a> và <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/smoke.txt">kết quả kiểm tra API</a>.</small></p>
+<h3>02 · Theo dõi từ lúc phát cảnh báo đến khi hết lỗi</h3>
+<p>Mình chủ động bật tín hiệu thử UavDeliveryDrill để Prometheus gửi cảnh báo sang Alertmanager. Trên giao diện, mình kiểm tra đúng tên cảnh báo và đúng nơi nhận local-inbox. Khi tắt tín hiệu, webhook phải nhận thêm trạng thái resolved. Bài này kiểm tra đường gửi nội bộ. Việc gửi qua SNS trên AWS vẫn cần kiểm chứng riêng.</p>
+<a href="images/ops-alertmanager.png"><img loading="lazy" src="images/ops-alertmanager.png" width="1764" height="868" style="width:100%;height:auto" alt="Alertmanager đang chuyển một cảnh báo UavDeliveryDrill đến local-inbox"></a>
+<p><small>Đối chiếu với <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/alerts.json">nhật ký webhook của lần đo ban đầu</a>.</small></p>
+<p>Mình chuyển log từ ba dịch vụ Compose sang Loki. Mã 204 cho biết Loki đã nhận dữ liệu. Truy vấn lại nhãn service trả về backend, frontend và simulator. Khi bản đồ đứng hình, mình có thể lọc theo từng dịch vụ để xem simulator còn phát dữ liệu hay API đang lỗi. Hai dòng firing và resolved ở cuối ảnh lấy từ webhook của lần chạy lại.</p>
+<a href="images/ops-loki.png"><img loading="lazy" src="images/ops-loki.png" width="1590" height="1148" style="width:100%;height:auto" alt="Loki trả về ba dịch vụ và webhook ghi nhận lúc bật, tắt cảnh báo"></a>
+<p><small>Đối chiếu với <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/loki.json">kết quả truy vấn Loki</a>.</small></p>
+<h3>03 · Mất broker hoặc database thì còn ghi được không?</h3>
+<p>Mình tạo bản sao bằng pg_dump ở định dạng custom, kiểm tra SHA-256 rồi phục hồi vào một container TimescaleDB riêng. Truy vấn sau phục hồi trả về <strong>27.564 dòng của 5 UAV</strong>. Database gốc vẫn nhận dữ liệu trong lúc thử nên số dòng ở đó có thể lớn hơn.</p>
+<p>Trong một lab riêng, mình dừng PostgreSQL primary sau khi ghi bản ghi 42, đưa standby lên làm primary rồi ghi được bản ghi 43. Với hai node EMQX, mình kiểm tra QoS 1 qua hai broker, dừng broker thứ nhất rồi mở kết nối mới qua cùng địa chỉ HAProxy. Kết nối mới vẫn nhận được tin. Mình chưa đo mất dữ liệu hay khả năng tự nối lại của phiên MQTT cũ. Bước chuyển primary thực hiện thủ công.</p>
+<a href="images/ops-ha.png"><img loading="lazy" src="images/ops-ha.png" width="1557" height="975" style="width:100%;height:auto" alt="PostgreSQL nhận lệnh ghi sau khi chuyển primary và EMQX nhận tin sau khi dừng broker đầu tiên"></a>
+<p><small>Đối chiếu với <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/ha.txt">log chuyển đổi</a> và <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/restore.txt">log khôi phục</a>.</small></p>
+<h3>04 · Rollback xong, dữ liệu có đi hết luồng?</h3>
+<p>Trên cụm kind gồm một control plane và hai worker, mình giảm số replica của mỗi Deployment từ 2 xuống 1 rồi dùng Helm rollback về revision 1. Trong lịch sử, <strong>revision 3</strong> là lần áp dụng lại cấu hình cũ.</p>
+<p>Trước và sau rollback, mình phát bản tin MQTT có mã riêng, đọc lại qua Redis → FastAPI → Nginx, ghi và liệt kê flight log ở MinIO, rồi kiểm tra lệnh thiếu token trả HTTP 401. Client MQTT ngắn hạn có in cảnh báo MQTT_CS_DISCONNECTED. Mình đối chiếu hai mã bản tin qua API để xác nhận dữ liệu đã đến.</p>
+<a href="images/ops-helm.png"><img loading="lazy" src="images/ops-helm.png" width="1920" height="890" style="width:100%;height:auto" alt="Ba node Ready, lịch sử Helm và kết quả kiểm tra sau rollback"></a>
+<p><small>Đối chiếu với <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/helm.txt">log đầy đủ trước và sau rollback</a>.</small></p>
+<h3>05 · Phân quyền và phát hành</h3>
+<p>Khi bật REQUIRE_OPERATOR, pilot được gửi lệnh bay, archivist được lưu nhật ký và operator có cả hai quyền. Thiếu token hợp lệ trả 401, dùng token đúng nhưng sai quyền trả 403. Dữ liệu mô phỏng vẫn cho phép đọc công khai. Token dùng theo vai trò nên chưa thể thu hồi quyền riêng từng người.</p>
+<p><a href="https://github.com/lazy128/uav-cloud-monitoring/actions/runs/53166290230">GitHub Actions trên b61e19c</a> có 6 job thành công, gồm triển khai và kiểm tra trên kind. Job release lên ECS được bỏ qua. Ở máy cá nhân, 30 test Python đạt với 1 cảnh báo, 3 test phát hành dùng dịch vụ giả lập và 3 test Terraform dùng mock provider đều đạt.</p>
+<a href="images/ops-checks.png"><img loading="lazy" src="images/ops-checks.png" width="1607" height="1061" style="width:100%;height:auto" alt="Kết quả pytest, kiểm thử logic phát hành và Terraform mock"></a>
+<p><small>Đối chiếu với <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/checks.txt">log kiểm thử</a>.</small></p>
+<p><strong>Phần còn chờ trên AWS</strong> gồm dựng và kiểm tra toàn tuyến v2, sau đó chạy phát hành GitHub Actions → ECS bằng OIDC. Khi kiểm tra mình cần đối chiếu revision thực tế của từng dịch vụ với bản vừa phát hành. Một dịch vụ đã tự rollback vẫn có thể báo ổn định.</p>
+<p>Với giả định chạy 730 giờ ở Sydney, <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/cost.py">mô hình chi phí</a> cho <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/cost.txt">tổng một phần</a> là 173,43 USD với RDS Single-AZ và 195,17 USD với RDS Multi-AZ. Ước tính còn thiếu lưu lượng, ALB LCU, EBS, CloudFront, WAF, log và một số dịch vụ khác.</p>
+</article>
 
     <footer class="statusbar">
       <div><span class="mode">NORMAL</span> uav-cloud-notes/index.html · K3s &amp; AWS Fargate · UTF-8</div>
