@@ -1,8 +1,8 @@
 # Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate
 
-[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [Lab vận hành · 6 ảnh kiểm thử](https://lazy128.github.io/uav-cloud-notes/#ops-lab) · [CD trên Kubernetes 3 node](https://lazy128.github.io/uav-cloud-notes/#cd-k8s) · [Triển khai AWS v1](https://lazy128.github.io/uav-cloud-notes/#aws-console) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
+[**Xem mã nguồn dự án trên GitHub**](https://github.com/lazy128/uav-cloud-monitoring) · [AWS v2 · CD lên ECS](https://lazy128.github.io/uav-cloud-notes/#aws-live) · [Lab vận hành · 6 ảnh kiểm thử](https://lazy128.github.io/uav-cloud-notes/#ops-lab) · [CD trên Kubernetes 3 node](https://lazy128.github.io/uav-cloud-notes/#cd-k8s) · [Triển khai AWS v1](https://lazy128.github.io/uav-cloud-notes/#aws-console) · [Kiến trúc AWS v2](https://lazy128.github.io/uav-cloud-notes/#aws-v2) · [10 ảnh Console v2](https://lazy128.github.io/uav-cloud-notes/#lab-v2) · [Đọc bài trên GitHub Pages](https://lazy128.github.io/uav-cloud-notes/)
 
-[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 01/01/2027 · Cloud Computing / MQTT / Kubernetes
+[lazy128](https://github.com/lazy128) · 24/12/2026 · Cập nhật 02/01/2027 · Cloud Computing / MQTT / Kubernetes
 
 Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.
 
@@ -195,7 +195,7 @@ Theo thiết kế đầy đủ, CloudFront lấy giao diện từ bucket S3 riê
 
 ALB chỉ nhận kết nối từ dải IP dành cho CloudFront và kiểm tra thêm một header bí mật. Đến đây mình biết request đã đi qua đúng đường vào. Còn người bấm nút có quyền hay không thì [FastAPI kiểm tra riêng](https://github.com/lazy128/uav-cloud-monitoring/blob/main/apps/backend/app/main.py).
 
-Ở bản v2, bạn vẫn xem được bản đồ khi chưa nhập mã. Mở mục **Quyền điều khiển** rồi nhập mã thì tab đó mới gửi kèm mã khi ra lệnh hoặc lưu nhật ký. Tải lại trang là mã mất. Mình giữ cách này cho dữ liệu mô phỏng vì người vận hành vẫn dùng chung một mã, chưa có lịch sử thao tác theo từng người.
+Ở bản v2, bạn vẫn xem được bản đồ khi chưa nhập mã. Mở mục **Quyền điều khiển** rồi nhập mã thì tab đó mới gửi kèm mã khi ra lệnh hoặc lưu nhật ký. Tải lại trang là mã mất. Mình giữ cách này cho dữ liệu mô phỏng với mã riêng theo vai trò. Mình chưa lưu lịch sử thao tác theo từng người.
 
 Mình chỉ viết lại đường dẫn cho giao diện React. Nếu gọi API tìm một UAV không tồn tại, trình duyệt phải nhận mã lỗi từ API thay vì trang HTML với mã 200.
 
@@ -223,7 +223,7 @@ Mặc định dashboard hỏi vị trí mỗi 3 giây. Một tab mở liên tụ
 
 ### Làm sao biết một bản cập nhật bị lỗi?
 
-Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml) để chạy test, build image và kiểm tra Terraform. Workflow phát hành lên AWS ECS dùng OIDC để lấy quyền tạm thời. Có thể chạy thủ công hoặc bật UAV_AUTO_DEPLOY sau khi cấu hình và kiểm thử trên AWS. Mình đã chạy CD trên kind, còn luồng phát hành ECS v2 mới được kiểm tra bằng dịch vụ giả lập. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về revision trước, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.
+Mình thêm [GitHub Actions](https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml) để chạy test, build image và kiểm tra Terraform. Workflow phát hành lên AWS ECS dùng OIDC để lấy quyền tạm thời. Có thể chạy thủ công hoặc bật UAV_AUTO_DEPLOY sau khi cấu hình và kiểm thử trên AWS. Ngày 02/01 mình đã chạy Release v2 trên ECS ở Sydney. Phần cuối bài có ảnh, log và liên kết tới GitHub Actions. Script cập nhật worker trước, rồi mới đến API. Nếu ECS tự quay về revision trước, dịch vụ vẫn có thể báo ổn định. Vì vậy script còn kiểm tra mã phiên bản đang chạy trước khi tải giao diện lên S3.
 
 [Dashboard CloudWatch](https://github.com/lazy128/uav-cloud-monitoring/blob/main/infra/v2/observability.tf) gom tám cảnh báo. Chẳng hạn, nếu API bắt đầu trả nhiều lỗi 5xx, mình sẽ xem target nào không qua được health check, đối chiếu với lần phát hành gần nhất rồi xem log của task đó. SNS nhận thông báo khi cảnh báo bật và khi chỉ số trở lại bình thường.
 
@@ -449,6 +449,70 @@ Khi bật REQUIRE_OPERATOR, pilot được gửi lệnh bay, archivist được 
 
 Đối chiếu với [log kiểm thử](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/checks.txt).
 
-**Phần còn chờ trên AWS** gồm dựng và kiểm tra toàn tuyến v2, sau đó chạy phát hành GitHub Actions → ECS bằng OIDC. Khi kiểm tra mình cần đối chiếu revision thực tế của từng dịch vụ với bản vừa phát hành. Một dịch vụ đã tự rollback vẫn có thể báo ổn định.
+**Kế hoạch lúc kết thúc lab local ngày 01/01** gồm dựng và kiểm tra toàn tuyến v2, sau đó chạy phát hành GitHub Actions → ECS bằng OIDC. Khi kiểm tra mình cần đối chiếu revision thực tế của từng dịch vụ với bản vừa phát hành. Một dịch vụ đã tự rollback vẫn có thể báo ổn định.
 
 Với giả định chạy 730 giờ ở Sydney, [mô hình chi phí](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/cost.py) cho [tổng một phần](https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/cost.txt) là 173,43 USD với RDS Single-AZ và 195,17 USD với RDS Multi-AZ. Ước tính còn thiếu lưu lượng, ALB LCU, EBS, CloudFront, WAF, log và một số dịch vụ khác.
+
+## AWS v2 · Từ 503 đến lần phát hành ECS
+
+Ngày 02/01/2027, mình chạy lại UAV Monitoring ở Sydney với 5 UAV mô phỏng. Mình muốn kiểm tra hai việc. Dữ liệu trên bản đồ có thực sự đến từ luồng MQTT trên AWS? Khi đổi phiên bản ứng dụng, cả API và worker có chạy đúng bản vừa phát hành?
+
+### 01 · Trang web mở được nhưng chưa có dữ liệu
+
+Lúc 04:30 UTC, CloudFront trả 200 cho trang chủ và 503 cho /health/ready. Mình kiểm tra ECS và thấy cụm chưa có service hay task. RDS vẫn đang khởi tạo. Giao diện và API dùng hai nguồn khác nhau nên việc tải được HTML chỉ xác nhận nhánh S3.
+
+Sau khi ECS chạy, có lúc API đã báo ready nhưng mqtt_publisher vẫn false và danh sách UAV trống. Vì vậy mình kiểm tra thêm kết nối MQTT, đọc danh sách hai lần cách nhau 4 giây rồi so timestamp của từng UAV. Sau khi EMQX và simulator chạy, cả 5 UAV đều có dữ liệu mới. Truy vấn lịch sử trả về 5 điểm, đọc danh sách nhật ký thành công và lệnh thiếu token trả 401.
+
+![Lúc khởi tạo có 0 task và HTTP 503. Lần kiểm tra sau đọc được 5 UAV.](images/live-startup.png)
+
+Lúc khởi tạo có 0 task và HTTP 503. Lần kiểm tra sau đọc được 5 UAV. [aws-startup.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-startup.txt) · [aws-verify.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-verify.txt)
+
+![Dashboard qua CloudFront. Bốn UAV trong vùng an toàn và UAV-04 vượt hành lang khi chụp.](images/live-dashboard.png)
+
+Dashboard qua CloudFront. Bốn UAV trong vùng an toàn và UAV-04 vượt hành lang khi chụp.
+
+### 02 · CloudFront chuyển tiếp API tới đâu?
+
+Tài khoản lab chưa có hosted zone công khai. Mình dùng địa chỉ HTTPS mặc định của CloudFront. Giao diện nằm trong bucket S3 riêng tư, CloudFront đọc bằng OAC. Truy cập trực tiếp index.html không ký trả 403. Với /api/* và /health*, CloudFront đi qua [VPC origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html) tới ALB nội bộ. Đoạn này dùng HTTP cổng 80 trong VPC. Sơ đồ Route 53 và ACM ở phần trên mô tả phương án tên miền riêng.
+
+Simulator và EMQX chạy trên EC2 riêng tư. Worker nhận dữ liệu qua MQTT, cập nhật Redis và ghi lịch sử vào PostgreSQL 16.16 trên RDS. API chạy trong service Fargate riêng. ALB trải trên hai AZ nhưng mỗi service chỉ có một task khi đo. WAF có 4 quy tắc ở chế độ Count. Mình kiểm tra 8 alarm CloudWatch, chưa kiểm chứng việc giao email SNS trong lần này.
+
+![Kết quả truy vấn AWS CLI trước phát hành. API và worker đều ổn định ở revision 1.](images/live-infra.png)
+
+Kết quả truy vấn AWS CLI trước phát hành. API và worker đều ổn định ở revision 1. [aws-before.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-before.txt) · [aws-baseline.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-baseline.txt)
+
+### 03 · GitHub đã build xong, vì sao AWS vẫn từ chối?
+
+Workflow Release v2 đầu tiên lỗi ngay khi khởi tạo. Mình đổi bước xác minh để chỉ cho qua khi [Check v2 trên đúng commit](https://github.com/lazy128/uav-cloud-monitoring/actions/runs/53249239967) thành công, bao gồm bài triển khai kind 3 node. Lần kế tiếp qua bước đó nhưng AWS từ chối AssumeRoleWithWebIdentity.
+
+Mình mở [sự kiện CloudTrail](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-denied.txt) và so trường sub với điều kiện trong IAM. GitHub gửi cả ID chủ sở hữu lẫn ID repo theo [định dạng định danh bất biến](https://docs.github.com/en/actions/reference/security/oidc). Điều kiện cũ chỉ có tên. Mình sửa Terraform để khớp đầy đủ hai ID và nhánh main, giữ nguyên audience sts.amazonaws.com rồi chạy lại riêng job lỗi.
+
+Mình kích hoạt [Release v2](https://github.com/lazy128/uav-cloud-monitoring/actions/runs/53249254147) thủ công. GitHub Actions nhận quyền tạm thời qua OIDC, đẩy image lên ECR, cập nhật worker rồi mới cập nhật API. Giao diện được đồng bộ lên S3 sau khi API qua kiểm tra. Cuối cùng workflow yêu cầu CloudFront làm mới cache và kiểm tra lại. Mình giữ chế độ tự phát hành sau mỗi push ở trạng thái tắt.
+
+![Lần chạy lại đã qua bước xác thực AWS và kiểm thử trước, trong và sau phát hành.](images/live-actions.png)
+
+Lần chạy lại đã qua bước xác thực AWS và kiểm thử trước, trong và sau phát hành. [aws-actions.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-actions.txt) · [aws-release.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-release.txt)
+
+### 04 · Làm sao biết ECS chạy đúng bản?
+
+Lúc 04:46 UTC, API còn ở revision 1, worker đã chuyển sang revision 2 và đang triển khai. Đến 04:51 UTC, cả hai đều ở revision 2, trạng thái COMPLETED, đủ 1/1 task, image tag trùng SHA 61aeaca của lần phát hành. Kiểm tra thêm revision giúp phát hiện trường hợp ECS tự quay về bản cũ nhưng vẫn báo ổn định.
+
+![Đối chiếu revision và image tag của từng service với GitHub Actions.](images/live-rollout.png)
+
+Đối chiếu revision và image tag của từng service với GitHub Actions. [aws-transition.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-transition.txt) · [aws-after.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-after.txt) · [aws-final.txt](https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/evidence/aws-final.txt)
+
+Đường đỏ dưới đây ghi nhận lỗi 5xx do ALB trả về lúc khởi tạo. Đường xanh lá là số target healthy tối thiểu theo phút, đọc theo trục trái. Đường xanh dương là số yêu cầu mỗi phút trên trục phải. Đây là kiểm tra chức năng ở mức tải thấp. Mình chưa đo tính liên tục của từng bản tin trong suốt đợt cập nhật.
+
+![Biểu đồ xuất trực tiếp từ CloudWatch tại Sydney theo giờ UTC. Các ảnh terminal trong bài chụp lại trích đoạn log đã lưu, có liên kết để đối chiếu.](images/live-cloudwatch.png)
+
+Biểu đồ xuất trực tiếp từ CloudWatch tại Sydney theo giờ UTC. Các ảnh terminal trong bài chụp lại trích đoạn log đã lưu, có liên kết để đối chiếu.
+
+### 05 · Hai lỗi khi dựng lab và cách dọn
+
+Gói Free Tier từ chối cấu hình RDS giữ backup 7 ngày. Mình dùng 1 ngày cho lab. Khi phiên AWS hết hạn giữa lần apply đầu tiên, Terraform để lại trạng thái mới hơn trên máy. Mình kiểm tra tiến trình đã dừng, đối chiếu mã định danh và số phiên bản của state, kiểm tra đúng khóa rồi khôi phục state lên S3. CloudFront VPC origin đã ở trạng thái Deployed nên mình giữ lại. Kế hoạch tiếp theo chỉ thêm 30 mục còn thiếu.
+
+Sau khi lưu bằng chứng, mình đã gỡ 5 biến GitHub và nhà cung cấp OIDC tạo riêng cho lab. Terraform báo đã xóa 132 mục trong state, gồm cả các mục tạo chuỗi ngẫu nhiên. Mình dọn các phiên bản tệp S3, image ECR, revision ECS do workflow tạo và bucket lưu state. Lúc 05:05 UTC, AWS CLI không còn thấy tài nguyên hoạt động của lab trong các nhóm dưới đây. Bảy secret đang chờ xóa theo thời hạn khôi phục 7 ngày. Một số dịch vụ đã chạy qua đêm nên cần xem lại hóa đơn sau khi AWS cập nhật chi phí.
+
+![Đối chiếu kết quả Terraform với AWS CLI sau khi dọn lab.](images/live-cleanup.png)
+
+[Log dọn lab](evidence/aws-cleanup.txt)

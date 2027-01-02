@@ -1,0 +1,22 @@
+Apply complete! Resources: 0 added, 0 changed, 132 destroyed.
+2027-01-02 05:05 UTC  Sydney + global   uav2-lab
+VPC                            0
+NAT (non-deleted)              0
+EIP                            0
+EC2 (non-terminated)           0
+ELB                            0
+RDS                            0
+RDS snapshots                  0
+ElastiCache                    0
+ECS clusters                   0
+ECS definitions (active)       0
+ECR                            0
+S3 (incl. state)               0
+CloudFront                     0
+VPC origins                    0
+WAF                            0
+CloudWatch alarms              0
+IAM roles                      0
+GitHub OIDC provider           0
+Active runtime secrets         0
+Secrets pending deletion       7
