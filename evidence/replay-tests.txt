@@ -1,0 +1,9 @@
+tests\test_stream_writer.py::test_capacity_refuses_new_row_without_trimming_previous_data PASSED [ 69%]
+tests\test_stream_writer.py::test_fail_then_retry_same_delivery_before_ack PASSED [ 72%]
+tests\test_stream_writer.py::test_reject_non_finite_before_queue PASSED  [ 75%]
+tests\test_timescale_batch_writer.py::test_batch_writer_flushes_by_batch_size_and_interval PASSED [ 87%]
+tests\test_timescale_batch_writer.py::test_batch_writer_drops_when_full_and_drains_on_stop PASSED [ 90%]
+tests\test_timescale_batch_writer.py::test_repository_query_history_downsampling_sql PASSED [ 93%]
+tests\test_timescale_batch_writer.py::test_api_archive_history_and_readiness_with_timescaledb_and_fallback PASSED [ 96%]
+tests\test_timescale_batch_writer.py::test_timescale_repo_ensure_schema_idempotent PASSED [100%]
+======================== 33 passed, 1 warning in 4.04s ========================

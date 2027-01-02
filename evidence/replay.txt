@@ -1,0 +1,13 @@
+11:06:00 UTC | Docker Compose lab uav-replay-b96ac3af
+11:06:16 TimescaleDB stopped | backend + EMQX + Redis running
+11:06:18 MQTT sent 600 samples | sequence in alt | base epoch ms 1798887976104
+11:06:20 Outbox retained 200 unacknowledged rows, retry in 1.0s (AdminShutdown)
+11:06:21 XLEN = 600 | XPENDING = 200
+11:06:38 Backend SIGKILL | Redis recreated from AOF | XLEN = 600
+11:06:50 TimescaleDB healthy | starting replacement backend
+11:06:59 Replay complete | XLEN = 0 | XPENDING = 0
+11:07:00 SQL rows | unique | missing | duplicate = 600|600|0|0
+11:07:01 MQTT sent 600 samples | sequence in alt | base epoch ms 1798887976104
+11:07:04 SQL rows | unique | missing | duplicate = 600|600|0|0
+11:07:04 PASS | PostgreSQL recovery and duplicate replay
+11:07:09 Removed isolated lab uav-replay-b96ac3af

@@ -32,6 +32,7 @@
         <a href="#thu-tai">10:load</a>
         <a href="#su-co">11:failover</a>
         <a href="#kiem-thu">12:tests</a>
+        <a href="#replay">DB:replay</a>
         <a href="#ops-lab">13:ops</a>
         <a href="#aws-live">14:ecs</a>
         <span class="spacer"></span>
@@ -65,7 +66,7 @@
       </section>
     </div>
 
-    <div class="v2-jump"><a href="#aws-live">AWS v2 · Phát hành lên ECS</a> <a href="#ops-lab">Lab vận hành · 6 ảnh kiểm thử</a> <a href="#aws-console">Triển khai AWS v1</a> <a href="#cd-k8s">↳ CD · Kubernetes 3 node</a> <a href="#aws-v2">↳ AWS v2 · Kiến trúc và quyền điều khiển</a> <a href="#lab-v2">10 ảnh Console v2</a> <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">CI/CD ↗</a></div>
+    <div class="v2-jump"><a href="#replay">DB lỗi · Khôi phục 600 mẫu</a> <a href="#aws-live">AWS v2 · Phát hành lên ECS</a> <a href="#ops-lab">Lab vận hành · 6 ảnh kiểm thử</a> <a href="#aws-console">Triển khai AWS v1</a> <a href="#cd-k8s">↳ CD · Kubernetes 3 node</a> <a href="#aws-v2">↳ AWS v2 · Kiến trúc và quyền điều khiển</a> <a href="#lab-v2">10 ảnh Console v2</a> <a href="https://github.com/lazy128/uav-cloud-monitoring/actions/workflows/checks.yml">CI/CD ↗</a></div>
     <article><h1>Thử cho 50 UAV bay cùng lúc trên K3s và AWS Fargate</h1>
 <p class="meta"><a href="https://github.com/lazy128">lazy128</a> · 24/12/2026 · Cập nhật 02/01/2027 · Cloud Computing / MQTT / Kubernetes</p><div class="toc"><a href="https://github.com/lazy128/uav-cloud-monitoring"><strong>Mã nguồn trên GitHub ↗</strong></a><a href="#dieu-khien">Điều khiển UAV</a><a href="#mqtt">MQTT</a><a href="#nhat-ky">Nhật ký</a><a href="#k3s">K3s</a><a href="#iaas-vm">Log VM</a><a href="#cd-k8s"><strong>CD trên 3 node</strong></a><a href="#aws-v2"><strong>Kiến trúc AWS v2</strong></a><a href="#lab-v2">10 ảnh Console v2</a><a href="#aws-console">Triển khai AWS v1</a><a href="#thu-tai">Thử tải</a><a href="#su-co">Sự cố</a><a href="#kiem-thu">Kiểm thử</a><a href="#ops-lab"><strong>Lab vận hành v2</strong></a><a href="#aws-live"><strong>AWS v2 · CD lên ECS</strong></a></div>
 <p>Có một con số mình cứ nhìn đi nhìn lại khi tổng hợp kết quả bài tập lớn môn Điện toán đám mây. Chạy 2 worker trên AWS, cả hệ thống nhận được khoảng 485 bản tin mỗi giây. Tăng gấp đôi số worker, đo lại được… 487.</p>
@@ -262,6 +263,21 @@ k3d.cluster.network=k3d-uav-exp</pre>
 <p>Quay lại hai con số 485 và 487. Thứ mình thấy rõ nhất sau khi ghép biểu đồ CloudWatch với bảng đo là cùng một lượng dữ liệu đã được chia cho nhiều worker hơn. Đến lúc tụi mình dừng một task, ba task còn lại vẫn nhận bản tin. Còn việc có đủ từng điểm bay từ lúc phát đến lúc lưu hay không thì riêng các bộ đếm này chưa trả lời được.</p>
 <hr>
 <p><small>Nhóm đo trên K3s và AWS ngày 17/12/2026. Sau khi dọn môi trường, lúc 00 giờ 17 ngày 18/12, nhóm kiểm tra lại Terraform và các nhóm tài nguyên AWS trong đợt thử. Không còn tài nguyên thử nghiệm nào trong danh sách kiểm tra. Ảnh dashboard, Prometheus và Grafana minh họa các lần chạy riêng.</small></p>
+<h2 id="replay">DB dừng giữa lúc ghi · Có mất bản tin không?</h2>
+<p><strong>600 mẫu gửi lúc DB tắt · 600 dòng khôi phục · 0 thiếu · 0 trùng.</strong> Thử trên Docker Compose với EMQX, Redis 7 và TimescaleDB chạy PostgreSQL 16. Kết quả này chỉ áp dụng cho bài thử local ngày 02/01/2027. Các số throughput của tháng 12 thuộc phiên bản trước.</p>
+<h3>01 · Từ lỗi mất lô đến cơ chế phát lại</h3>
+<p>Writer cũ trả quyền điều khiển sau khi ghi log lỗi. Vòng lặp xóa lô ngay cả khi PostgreSQL chưa commit. Bản mới dùng Redis Streams làm hàng đợi dùng chung. Worker nhận tối đa 200 bản tin, COPY vào bảng tạm, INSERT vào bảng chính rồi COMMIT. Khi giao dịch thành công, worker mới xác nhận và xóa các mục đã xử lý bằng XACK và XDEL trong cùng giao dịch Redis.</p>
+<p>Nếu DB từ chối kết nối, worker thử lại với thời gian chờ tăng dần đến 8 giây, cộng thời gian chờ kết nối. Nếu worker dừng, XAUTOCLAIM cho phép lấy lại các mục đã chờ ít nhất 15 giây. Khi nhận lại cùng hàng dữ liệu, khóa duy nhất trên <code>(event_key, time)</code> và <code>ON CONFLICT DO NOTHING</code> ngăn ghi thêm dòng. event_key là SHA-256 của hàng đã chuẩn hóa. Nếu giá trị thay đổi, mẫu được xem là khác.</p>
+<h3>02 · Ngắt DB, buộc backend dừng rồi tạo lại Redis</h3>
+<p>Script gắn số thứ tự 0–599 vào trường alt của UAV mô phỏng REPLAY-01 để đối chiếu từng mẫu. Sau khi dừng DB, gửi 600 bản tin MQTT. XLEN bằng 600 gồm cả 200 mục trong XPENDING. Không cộng hai số này. Lỗi AdminShutdown cho thấy kết nối PostgreSQL bị đóng khi ghi.</p>
+<a href="images/replay.png"><img loading="lazy" src="images/replay.png" style="width:100%;height:auto" alt="Log Docker và hai kết quả SQL 600 dòng, 600 số thứ tự riêng, không thiếu hay trùng"></a>
+<p>Backend bị SIGKILL. Redis được tạo lại có kiểm soát và đọc AOF từ volume cũ. Khi DB healthy, backend mới xử lý tới khi XLEN và XPENDING đều bằng 0. Truy vấn dùng EXCEPT để tìm số thứ tự thiếu và COUNT DISTINCT để đếm trùng. Sau đó gửi lại cả 600 bản tin với cùng timestamp. Hai lần đều thu được <code>600|600|0|0</code>.</p>
+<h3>03 · Chạy lại và đọc cảnh báo</h3>
+<p>Tại thư mục gốc repo, giải phóng các cổng Compose và kiểm tra Docker context đang trỏ về máy cá nhân. Chạy <code>python3 ops/replay_test.py</code> với cấu hình mặc định. Script tạo project tên ngẫu nhiên và chỉ xóa volume của project đó sau bài thử. Không cần tài khoản AWS.</p>
+<a href="images/replay-tests.png"><img loading="lazy" src="images/replay-tests.png" style="width:100%;height:auto" alt="Trích pytest kiểm thử nhận lại lô và giới hạn hàng đợi"></a>
+<p>33 test backend đạt, có một cảnh báo thư viện TestClient. promtool xác nhận 6 quy tắc hợp lệ. Ba cảnh báo mới theo dõi lỗi ghi, backlog từ 5.000 mẫu trong 10 giây và bản tin bị từ chối do đầy. Chưa xác minh chuyển ba cảnh báo này tới người trực.</p>
+<p><strong>Giới hạn.</strong> Với 500 mẫu/s và DB ngừng ghi hoàn toàn, 10.000 chỗ trống chỉ đủ khoảng 20 giây. Khi đầy, hàng mới bị từ chối. Redis AOF everysec vẫn có thể mất phần ghi gần nhất nếu máy mất điện. Chưa thử mất cả volume, Redis failover, lỗi trước XADD hay tải nhiều worker trên AWS. Cần dùng dung lượng đĩa phù hợp, tránh eviction stream và thử phục hồi trên môi trường đích.</p>
+<p><a href="evidence/replay.txt">Log nguyên bản</a> · <a href="evidence/replay-tests.txt">Trích pytest</a> · <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/ops/replay_test.py">Script kiểm thử</a> · <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/main/apps/backend/app/adapters/outbound/stream_writer.py">StreamWriter</a></p>
 <h2 id="ops-lab">V2 · Kiểm thử vận hành UAV</h2>
 <p>Ngày 01/01/2027, mình thử lại một tình huống trên cùng dự án Cloud Computing. Nếu bản đồ vẫn trả HTTP 200 nhưng vị trí UAV đã cũ, làm sao phát hiện? Mình đo cả thời gian phản hồi lẫn tuổi dữ liệu, sau đó thử đường gửi cảnh báo, khôi phục dữ liệu và quay lại phiên bản cũ.</p>
 <p>Các phép đo dưới đây chạy trên Docker và kind ở máy cá nhân. Mình chụp trực tiếp Alertmanager và truy vấn Loki khi lab hoạt động. Các ảnh terminal còn lại hiển thị lệnh đọc lại log đã lưu và kết quả chạy lại test phát hành. <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/README.md">Cách chạy từng bài</a> · <a href="https://github.com/lazy128/uav-cloud-monitoring/blob/b61e19cda76643eb109c9c0080be58fadec4dea2/ops/evidence/README.md">Toàn bộ kết quả</a></p>
